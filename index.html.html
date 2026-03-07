@@ -1,0 +1,2973 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0d2137" />
+  <title>GANRRO 🦎</title>
+
+  <!-- PWA Manifest (inline via data URI) -->
+  <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22GANRRO%22%2C%22short_name%22%3A%22GANRRO%22%2C%22description%22%3A%22Tu%20lagartija%20virtual%20ahorradora%20de%20agua%22%2C%22start_url%22%3A%22.%2F%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230d2137%22%2C%22theme_color%22%3A%22%230d2137%22%2C%22orientation%22%3A%22portrait%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%2520xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%2520viewBox%3D'0%200%20100%20100'%253E%253Ctext%2520y%3D'.9em'%2520font-size%3D'90'%253E%25F0%259F%25A6%258E%253C%2Ftext%253E%253C%2Fsvg%253E%22%2C%22sizes%22%3A%22192x192%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%7D%5D%7D" />
+  <meta name="apple-mobile-web-app-title" content="GANRRO" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦎</text></svg>" />
+
+  <!-- Firebase SDKs -->
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+    import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+    import { getFirestore, doc, setDoc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+
+    // 🔧 CONFIGURA TU PROYECTO FIREBASE AQUÍ:
+    // Ve a https://console.firebase.google.com → tu proyecto → configuración → SDK
+    const firebaseConfig = {
+      apiKey: "TU_API_KEY",
+      authDomain: "TU_PROYECTO.firebaseapp.com",
+      projectId: "TU_PROJECT_ID",
+      storageBucket: "TU_PROYECTO.appspot.com",
+      messagingSenderId: "TU_SENDER_ID",
+      appId: "TU_APP_ID"
+    };
+
+    let app, auth, db, currentUser = null;
+    try {
+      app = initializeApp(firebaseConfig);
+      auth = getAuth(app);
+      db = getFirestore(app);
+
+      // Autenticación anónima automática
+      signInAnonymously(auth).catch(console.error);
+
+      onAuthStateChanged(auth, async (user) => {
+        if (user) {
+          currentUser = user;
+          window.__firebaseUID = user.uid;
+          console.log("✅ Firebase: Sesión iniciada como", user.uid);
+
+          // Intentar cargar datos del usuario desde Firestore
+          try {
+            const snap = await getDoc(doc(db, "users", user.uid));
+            if (snap.exists()) {
+              window.__firebaseState = snap.data().gameState;
+              window.dispatchEvent(new CustomEvent("firebaseLoaded", { detail: snap.data().gameState }));
+            } else {
+              window.dispatchEvent(new CustomEvent("firebaseLoaded", { detail: null }));
+            }
+          } catch (e) {
+            console.warn("Firestore read error:", e);
+            window.dispatchEvent(new CustomEvent("firebaseLoaded", { detail: null }));
+          }
+        }
+      });
+
+      // Función global para guardar estado en Firestore
+      window.saveToFirebase = async (gameState) => {
+        if (!currentUser || !db) return;
+        try {
+          await setDoc(doc(db, "users", currentUser.uid), {
+            gameState,
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
+        } catch (e) {
+          console.warn("Firestore write error:", e);
+        }
+      };
+
+      window.__firebaseReady = true;
+    } catch (e) {
+      console.warn("⚠️ Firebase no configurado — usando solo localStorage:", e.message);
+      window.__firebaseReady = false;
+      window.saveToFirebase = async () => {};
+      setTimeout(() => window.dispatchEvent(new CustomEvent("firebaseLoaded", { detail: null })), 100);
+    }
+  </script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0d2137;
+      font-family: 'Trebuchet MS', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+    }
+    #root { min-height: 100vh; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useCallback } = React;
+
+// ─── CONSTANTS ────────────────────────────────────────────────────────────────
+const MISSIONS = [
+  { id: "shower", title: "Ducha de 5 minutos", desc: "Toma tu baño en 5 minutos o menos", icon: "🚿", reward: 30, type: "timer", duration: 300 },
+  { id: "faucet", title: "Cierra bien la llave", desc: "Cierra la llave completamente al lavarte las manos", icon: "🚰", reward: 15, type: "confirm" },
+  { id: "carwash", title: "Lava tu carro con cubeta", desc: "Usa cubetas en vez de manguera para lavar el carro", icon: "🪣", reward: 40, type: "confirm" },
+  { id: "bucket", title: "Cubeta bajo la regadera", desc: "Pon una cubeta mientras se calienta el agua", icon: "🪣", reward: 20, type: "confirm" },
+  { id: "plants", title: "Riega con agua reutilizada", desc: "Usa agua reciclada para regar tus plantas", icon: "🌱", reward: 25, type: "confirm" },
+  { id: "dishes", title: "Lava platos con tina", desc: "Usa una tina de agua en lugar de agua corriente", icon: "🍽️", reward: 20, type: "confirm" },
+  { id: "rain", title: "Recolecta agua de lluvia", desc: "Coloca recipientes para recolectar agua de lluvia", icon: "🌧️", reward: 50, type: "confirm" },
+  { id: "leak", title: "Revisa fugas", desc: "Inspecciona y repara cualquier fuga de agua en casa", icon: "🔧", reward: 35, type: "confirm" },
+];
+
+const SHOP_ITEMS = [
+  { id: "evo1", category: "evolution", name: "Evolución: Lagartija bebé", desc: "¡Tu huevo eclosiona!", price: 100, requires: 0, icon: "🦎", evoLevel: 1 },
+  { id: "evo2", category: "evolution", name: "Evolución: Lagartija joven", desc: "Tu lagartija crece", price: 300, requires: 1, icon: "🦎", evoLevel: 2 },
+  { id: "evo3", category: "evolution", name: "Evolución: Lagartija adulta", desc: "¡Madurez plena!", price: 700, requires: 2, icon: "🐉", evoLevel: 3 },
+  { id: "evo4", category: "evolution", name: "Evolución: Dragón del agua", desc: "¡La forma final!", price: 1500, requires: 3, icon: "🐉", evoLevel: 4 },
+  // ROPA
+  { id: "hat", category: "clothes", name: "Sombrero gota", desc: "Un sombrerito adorable", price: 80, icon: "🎩" },
+  { id: "scarf", category: "clothes", name: "Bufanda azul", desc: "Para el frío del invierno", price: 60, icon: "🧣" },
+  { id: "glasses", category: "clothes", name: "Lentes cool", desc: "Muy stylish", price: 90, icon: "🕶️" },
+  { id: "crown", category: "clothes", name: "Corona real", desc: "Para la lagartija más noble", price: 150, icon: "👑" },
+  { id: "bow", category: "clothes", name: "Moño bonito", desc: "Tierno y elegante", price: 55, icon: "🎀" },
+  { id: "cape", category: "clothes", name: "Capa de héroe", desc: "¡Superhéroe del agua!", price: 120, icon: "🦸" },
+  { id: "tshirt", category: "clothes", name: "Camiseta gotas", desc: "Estampado de gotitas", price: 75, icon: "👕" },
+  { id: "backpack", category: "clothes", name: "Mochila canteen", desc: "Lleva agua a donde vayas", price: 100, icon: "🎒" },
+  { id: "boots", category: "clothes", name: "Botitas de lluvia", desc: "Para el día lluvioso", price: 85, icon: "🥾" },
+  // COMIDA
+  { id: "apple", category: "food", name: "Manzana fresca", desc: "+10 felicidad", price: 20, icon: "🍎", happiness: 10 },
+  { id: "bug", category: "food", name: "Insecto delicioso", desc: "+20 felicidad", price: 35, icon: "🦗", happiness: 20 },
+  { id: "flower", category: "food", name: "Flor de néctar", desc: "+15 felicidad", price: 25, icon: "🌸", happiness: 15 },
+  { id: "watermelon", category: "food", name: "Sandía jugosa", desc: "+18 felicidad", price: 30, icon: "🍉", happiness: 18 },
+  { id: "mushroom", category: "food", name: "Hongo mágico", desc: "+25 felicidad", price: 45, icon: "🍄", happiness: 25 },
+  { id: "strawberry", category: "food", name: "Fresa silvestre", desc: "+12 felicidad", price: 22, icon: "🍓", happiness: 12 },
+  { id: "cactus_fruit", category: "food", name: "Tuna de cactus", desc: "+22 felicidad", price: 40, icon: "🌵", happiness: 22 },
+  { id: "dragonfly", category: "food", name: "Libélula crujiente", desc: "+30 felicidad", price: 55, icon: "🪲", happiness: 30 },
+  { id: "honey", category: "food", name: "Miel silvestre", desc: "+16 felicidad", price: 28, icon: "🍯", happiness: 16 },
+  { id: "grapes", category: "food", name: "Uvas hidratantes", desc: "+14 felicidad", price: 24, icon: "🍇", happiness: 14 },
+  // NIDO
+  { id: "nest1", category: "nest", name: "Hoja grande", desc: "Una cama suave", price: 50, icon: "🍃" },
+  { id: "nest2", category: "nest", name: "Piedra decorativa", desc: "Para tomar el sol", price: 70, icon: "🪨" },
+  { id: "nest3", category: "nest", name: "Fuente de agua", desc: "Agua fresca siempre", price: 120, icon: "⛲" },
+  { id: "nest4", category: "nest", name: "Musgo suave", desc: "Alfombra natural", price: 65, icon: "🌿" },
+  { id: "nest5", category: "nest", name: "Tronco hueco", desc: "Escondite perfecto", price: 90, icon: "🪵" },
+  { id: "nest6", category: "nest", name: "Charco brillante", desc: "Un pequeño estanque", price: 140, icon: "💦" },
+  { id: "nest7", category: "nest", name: "Flor decorativa", desc: "¡Qué lindo nido!", price: 55, icon: "🌺" },
+  { id: "nest8", category: "nest", name: "Cristal de agua", desc: "Brilla con la luz", price: 160, icon: "💎" },
+  { id: "nest9", category: "nest", name: "Linterna mágica", desc: "Ilumina la noche", price: 110, icon: "🔦" },
+  { id: "nest10", category: "nest", name: "Nido de paja", desc: "Calientito y acogedor", price: 80, icon: "🪺" },
+];
+
+const EVO_SPRITES = {
+  0: { name: "Huevo de lagartija", color: "#a8e6cf" },
+  1: { name: "Lagartija bebé", color: "#7bc67e" },
+  2: { name: "Lagartija joven", color: "#4caf50" },
+  3: { name: "Lagartija adulta", color: "#2196f3" },
+  4: { name: "Dragón del agua", color: "#7c4dff" },
+};
+
+// ── UNIQUE SVG SPRITES PER EVOLUTION ─────────────────────────────────────────
+function PetSprite({ level, owned, anim }) {
+  const style = { animation: anim ? "wiggle 0.5s ease" : "float 3s ease-in-out infinite", display:"inline-block", cursor:"pointer", filter: level===4 ? "drop-shadow(0 0 12px rgba(120,80,255,0.7))" : level===3 ? "drop-shadow(0 0 8px rgba(0,180,255,0.5))" : "none" };
+
+  // ── EGG ──────────────────────────────────────────────────────────────────────
+  if (level === 0) return (
+    <div style={style}>
+      <svg width="120" height="140" viewBox="0 0 120 140">
+        <defs>
+          <radialGradient id="eggShell" cx="38%" cy="30%">
+            <stop offset="0%" stopColor="#fffde7"/>
+            <stop offset="40%" stopColor="#ffe082"/>
+            <stop offset="100%" stopColor="#e65100"/>
+          </radialGradient>
+          <radialGradient id="eggInner" cx="50%" cy="50%">
+            <stop offset="0%" stopColor="#a5d6a7"/>
+            <stop offset="100%" stopColor="#2e7d32"/>
+          </radialGradient>
+        </defs>
+        <ellipse cx="60" cy="133" rx="30" ry="7" fill="rgba(0,0,0,0.15)"/>
+        {/* Main egg — warm desert tone */}
+        <ellipse cx="60" cy="68" rx="42" ry="54" fill="url(#eggShell)" stroke="#bf360c" strokeWidth="2"/>
+        {/* Texture bands */}
+        <ellipse cx="60" cy="68" rx="42" ry="54" fill="none" stroke="#ff8f00" strokeWidth="6" strokeDasharray="8 6" opacity="0.25"/>
+        {/* Highlight */}
+        <ellipse cx="44" cy="40" rx="13" ry="18" fill="rgba(255,255,255,0.28)" transform="rotate(-18,44,40)"/>
+        {/* Big crack revealing green inside */}
+        <path d="M62,14 L56,30 L64,38 L58,52 L66,60 L60,72" stroke="#bf360c" strokeWidth="2.5" fill="none"/>
+        <path d="M64,38 L70,44 L66,52" stroke="#bf360c" strokeWidth="2" fill="none"/>
+        {/* Green glow peaking through crack */}
+        <path d="M61,15 L55,31 L63,39 L57,53 L65,61 L59,73" stroke="#66bb6a" strokeWidth="3" fill="none" opacity="0.7"/>
+        {/* Speckles */}
+        {[[28,55,5],[78,42,4],[70,88,5],[40,90,3.5],[82,70,3],[50,30,3]].map(([x,y,r],i)=>(
+          <circle key={i} cx={x} cy={y} r={r} fill="#e65100" opacity="0.35"/>
+        ))}
+        {/* Little face peeking from crack */}
+        <circle cx="57" cy="60" r="6" fill="#fff" stroke="#2e7d32" strokeWidth="1"/>
+        <circle cx="70" cy="58" r="6" fill="#fff" stroke="#2e7d32" strokeWidth="1"/>
+        <circle cx="58" cy="61" r="3" fill="#1b5e20"/>
+        <circle cx="71" cy="59" r="3" fill="#1b5e20"/>
+        <circle cx="59" cy="60" r="1.2" fill="#fff"/>
+        <circle cx="72" cy="58" r="1.2" fill="#fff"/>
+        <path d="M59,68 Q64,73 69,68" stroke="#2e7d32" strokeWidth="2" strokeLinecap="round" fill="none"/>
+        {/* Star pattern on shell */}
+        <path d="M88,30 L90,22 L92,30 L100,28 L94,34 L96,42 L90,37 L84,42 L86,34 L80,28 Z" fill="#ff8f00" opacity="0.3"/>
+      </svg>
+    </div>
+  );
+
+  // ── BABY ─────────────────────────────────────────────────────────────────────
+  if (level === 1) return (
+    // Tiny, round, mint-green, huge head, nub everything, wide innocent eyes
+    <div style={style}>
+      <svg width="108" height="120" viewBox="0 0 108 120">
+        <defs>
+          <radialGradient id="bG" cx="35%" cy="28%">
+            <stop offset="0%" stopColor="#e8ffd8"/>
+            <stop offset="55%" stopColor="#88d858"/>
+            <stop offset="100%" stopColor="#3a8a18"/>
+          </radialGradient>
+          <radialGradient id="bBelly" cx="50%" cy="30%">
+            <stop offset="0%" stopColor="#f0fff0"/>
+            <stop offset="100%" stopColor="#b8f0a0"/>
+          </radialGradient>
+        </defs>
+        <ellipse cx="54" cy="116" rx="26" ry="5" fill="rgba(0,0,0,0.14)"/>
+        {/* Round nub tail curled up */}
+        <path d="M74,80 Q90,72 88,60 Q86,52 78,56 Q72,60 76,68" fill="#5aaa28" stroke="#2a7a08" strokeWidth="1.2"/>
+        <circle cx="78" cy="56" r="5" fill="#3a8a18"/>
+        {/* Chubby body */}
+        <ellipse cx="54" cy="82" rx="26" ry="22" fill="url(#bG)" stroke="#2a7a08" strokeWidth="1.5"/>
+        {/* Soft belly */}
+        <ellipse cx="54" cy="85" rx="17" ry="14" fill="url(#bBelly)" opacity="0.85"/>
+        {/* Belly button dot */}
+        <circle cx="54" cy="88" r="2.5" fill="#a8e880" opacity="0.8"/>
+        {/* Stubby back legs */}
+        <path d="M66,98 Q70,108 66,114" stroke="#4a9a18" strokeWidth="9" strokeLinecap="round" fill="none"/>
+        <path d="M66,114 Q62,118 59,115" stroke="#4a9a18" strokeWidth="5" strokeLinecap="round" fill="none"/>
+        <path d="M66,114 Q68,118 65,118" stroke="#4a9a18" strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+        <path d="M42,98 Q38,108 42,114" stroke="#4a9a18" strokeWidth="9" strokeLinecap="round" fill="none"/>
+        <path d="M42,114 Q46,118 49,115" stroke="#4a9a18" strokeWidth="5" strokeLinecap="round" fill="none"/>
+        <path d="M42,114 Q40,118 43,118" stroke="#4a9a18" strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+        {/* Stubby arms */}
+        <path d="M32,80 Q22,86 18,93" stroke="#4a9a18" strokeWidth="8" strokeLinecap="round" fill="none"/>
+        <path d="M18,93 Q14,97 12,94" stroke="#4a9a18" strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+        <path d="M76,80 Q86,86 90,93" stroke="#4a9a18" strokeWidth="8" strokeLinecap="round" fill="none"/>
+        <path d="M90,93 Q94,97 96,94" stroke="#4a9a18" strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+        {/* Short neck */}
+        <ellipse cx="54" cy="63" rx="13" ry="8" fill="#6aba30"/>
+        {/* HUGE round head — the defining feature */}
+        <ellipse cx="54" cy="44" rx="30" ry="28" fill="url(#bG)" stroke="#2a7a08" strokeWidth="1.5"/>
+        {/* Forehead shimmer */}
+        <ellipse cx="46" cy="28" rx="12" ry="8" fill="rgba(255,255,255,0.22)" transform="rotate(-15,46,28)"/>
+        {/* Big round sparkle eyes */}
+        <circle cx="40" cy="40" r="11" fill="#fff" stroke="#2a7a08" strokeWidth="1.5"/>
+        <circle cx="68" cy="40" r="11" fill="#fff" stroke="#2a7a08" strokeWidth="1.5"/>
+        {/* Iris — lime with shine */}
+        <circle cx="40" cy="41" r="7.5" fill="#78e048"/>
+        <circle cx="68" cy="41" r="7.5" fill="#78e048"/>
+        <circle cx="40" cy="41" r="4" fill="#102800"/>
+        <circle cx="68" cy="41" r="4" fill="#102800"/>
+        <circle cx="42" cy="39" r="2" fill="#fff"/>
+        <circle cx="70" cy="39" r="2" fill="#fff"/>
+        <circle cx="38" cy="44" r="1" fill="rgba(255,255,255,0.6)"/>
+        <circle cx="66" cy="44" r="1" fill="rgba(255,255,255,0.6)"/>
+        {/* Tiny cute eyelids */}
+        <path d="M29,34 Q40,28 51,34" stroke="#2a7a08" strokeWidth="2" fill="rgba(106,186,48,0.4)" strokeLinecap="round"/>
+        <path d="M57,34 Q68,28 79,34" stroke="#2a7a08" strokeWidth="2" fill="rgba(106,186,48,0.4)" strokeLinecap="round"/>
+        {/* Round button snout */}
+        <ellipse cx="54" cy="57" rx="10" ry="7" fill="#4a9a18" stroke="#2a7a08" strokeWidth="1"/>
+        <ellipse cx="54" cy="59" rx="6.5" ry="3.5" fill="#2a7a08"/>
+        <circle cx="50" cy="58" r="2" fill="#102800"/>
+        <circle cx="58" cy="58" r="2" fill="#102800"/>
+        {/* Big gummy smile */}
+        <path d="M44,63 Q54,70 64,63" stroke="#1a5008" strokeWidth="2.5" strokeLinecap="round" fill="rgba(200,255,160,0.4)"/>
+        {/* Rosy cheeks */}
+        <ellipse cx="28" cy="48" rx="7" ry="5" fill="rgba(255,140,120,0.55)"/>
+        <ellipse cx="80" cy="48" rx="7" ry="5" fill="rgba(255,140,120,0.55)"/>
+        {/* Head freckles */}
+        <circle cx="36" cy="54" r="1.5" fill="#2a7a08" opacity="0.4"/>
+        <circle cx="72" cy="54" r="1.5" fill="#2a7a08" opacity="0.4"/>
+      </svg>
+    </div>
+  );
+
+  // ── YOUNG ─────────────────────────────────────────────────────────────────────
+  if (level === 2) return (
+    // Sleek chameleon-like, orange-tan with teal accents, prehensile tail curling, side-facing eye
+    <div style={style}>
+      <svg width="130" height="130" viewBox="0 0 130 130">
+        <defs>
+          <linearGradient id="yG" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#ffcc80"/>
+            <stop offset="45%" stopColor="#ff8f00"/>
+            <stop offset="100%" stopColor="#e65100"/>
+          </linearGradient>
+          <linearGradient id="yAccent" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#00e5ff"/>
+            <stop offset="100%" stopColor="#006064"/>
+          </linearGradient>
+          <radialGradient id="yEye" cx="35%" cy="35%">
+            <stop offset="0%" stopColor="#fff176"/>
+            <stop offset="60%" stopColor="#ffa000"/>
+            <stop offset="100%" stopColor="#e65100"/>
+          </radialGradient>
+        </defs>
+        <ellipse cx="55" cy="126" rx="28" ry="5" fill="rgba(0,0,0,0.15)"/>
+        {/* Prehensile tail coiling */}
+        <path d="M80,88 Q110,92 116,76 Q120,62 106,56 Q94,52 90,64 Q86,76 94,80 Q100,84 98,76 Q96,70 90,72" fill="none" stroke="#e65100" strokeWidth="9" strokeLinecap="round"/>
+        <path d="M80,88 Q110,92 116,76 Q120,62 106,56 Q94,52 90,64 Q86,76 94,80 Q100,84 98,76 Q96,70 90,72" fill="none" stroke="#ff8f00" strokeWidth="5" strokeLinecap="round" opacity="0.7"/>
+        {/* Teal dorsal stripe along back */}
+        <path d="M34,70 Q55,60 76,68" stroke="url(#yAccent)" strokeWidth="6" fill="none" strokeLinecap="round" opacity="0.8"/>
+        {/* Body — laterally compressed chameleon-style */}
+        <ellipse cx="55" cy="80" rx="28" ry="19" fill="url(#yG)" stroke="#bf360c" strokeWidth="1.5"/>
+        {/* Teal belly panel */}
+        <ellipse cx="53" cy="83" rx="18" ry="12" fill="#00acc1" opacity="0.45"/>
+        {/* Raised casque on back */}
+        <path d="M32,68 Q40,56 48,60 Q52,62 50,68" fill="#ff8f00" stroke="#bf360c" strokeWidth="1"/>
+        {/* Scale hexagons */}
+        {[[40,76],[52,72],[64,76],[46,84],[58,80],[70,74]].map(([cx,cy],i)=>(
+          <polygon key={i} points={`${cx},${cy-4} ${cx+3.5},${cy-2} ${cx+3.5},${cy+2} ${cx},${cy+4} ${cx-3.5},${cy+2} ${cx-3.5},${cy-2}`} fill="#bf360c" opacity="0.25" stroke="#e65100" strokeWidth="0.5"/>
+        ))}
+        {/* Long scrabbling back legs */}
+        <path d="M68,94 Q76,106 70,116 Q66,122 62,118" stroke="#e65100" strokeWidth="8" strokeLinecap="round" fill="none"/>
+        <path d="M62,118 Q58,123 55,120" stroke="#e65100" strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+        <path d="M62,118 Q63,124 59,124" stroke="#e65100" strokeWidth="4" strokeLinecap="round" fill="none"/>
+        <path d="M62,118 Q67,122 65,118" stroke="#e65100" strokeWidth="4" strokeLinecap="round" fill="none"/>
+        <path d="M38,94 Q30,106 36,116 Q40,122 44,118" stroke="#e65100" strokeWidth="8" strokeLinecap="round" fill="none"/>
+        <path d="M44,118 Q48,123 51,120" stroke="#e65100" strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+        <path d="M44,118 Q43,124 47,124" stroke="#e65100" strokeWidth="4" strokeLinecap="round" fill="none"/>
+        <path d="M44,118 Q39,122 41,118" stroke="#e65100" strokeWidth="4" strokeLinecap="round" fill="none"/>
+        {/* Front gripping hands */}
+        <path d="M36,76 Q24,80 18,88" stroke="#e65100" strokeWidth="7" strokeLinecap="round" fill="none"/>
+        <path d="M18,88 Q14,93 11,90" stroke="#e65100" strokeWidth="4" strokeLinecap="round" fill="none"/>
+        <path d="M18,88 Q15,95 11,94" stroke="#e65100" strokeWidth="3.5" strokeLinecap="round" fill="none"/>
+        <path d="M18,88 Q20,95 16,96" stroke="#e65100" strokeWidth="3.5" strokeLinecap="round" fill="none"/>
+        <path d="M74,76 Q86,80 92,88" stroke="#e65100" strokeWidth="7" strokeLinecap="round" fill="none"/>
+        <path d="M92,88 Q96,93 99,90" stroke="#e65100" strokeWidth="4" strokeLinecap="round" fill="none"/>
+        <path d="M92,88 Q95,95 99,94" stroke="#e65100" strokeWidth="3.5" strokeLinecap="round" fill="none"/>
+        <path d="M92,88 Q90,95 94,96" stroke="#e65100" strokeWidth="3.5" strokeLinecap="round" fill="none"/>
+        {/* High casque head */}
+        <path d="M24,55 Q30,32 44,26 Q60,20 72,28 Q82,36 80,56 Q78,68 60,72 Q40,74 28,64 Z" fill="url(#yG)" stroke="#bf360c" strokeWidth="1.5"/>
+        {/* Casque ridge */}
+        <path d="M28,54 Q34,34 48,28 Q62,24 74,34" fill="none" stroke="#bf360c" strokeWidth="3" strokeLinecap="round"/>
+        <path d="M28,54 Q34,34 48,28 Q62,24 74,34" fill="none" stroke="#ffcc80" strokeWidth="1.5" strokeLinecap="round" opacity="0.5"/>
+        {/* Teal stripe over head */}
+        <path d="M34,44 Q52,38 70,44" stroke="url(#yAccent)" strokeWidth="4" fill="none" opacity="0.7" strokeLinecap="round"/>
+        {/* Turret eye — chameleon style, bulging */}
+        <circle cx="36" cy="50" r="14" fill="#fff" stroke="#bf360c" strokeWidth="1.5"/>
+        <circle cx="36" cy="50" r="10" fill="url(#yEye)"/>
+        <circle cx="36" cy="50" r="6" fill="#e65100"/>
+        <circle cx="36" cy="50" r="3.5" fill="#1a0800"/>
+        <circle cx="37" cy="48" r="2" fill="rgba(255,255,255,0.7)"/>
+        <circle cx="34" cy="54" r="1" fill="rgba(255,255,255,0.4)"/>
+        {/* Second smaller eye */}
+        <circle cx="66" cy="46" r="9" fill="#fff" stroke="#bf360c" strokeWidth="1.2"/>
+        <circle cx="66" cy="46" r="6" fill="url(#yEye)"/>
+        <circle cx="66" cy="46" r="3.5" fill="#e65100"/>
+        <circle cx="66" cy="46" r="2" fill="#1a0800"/>
+        <circle cx="67" cy="44" r="1.2" fill="rgba(255,255,255,0.7)"/>
+        {/* Snout */}
+        <ellipse cx="26" cy="60" rx="10" ry="6" fill="#e65100"/>
+        <ellipse cx="25" cy="62" rx="7" ry="3.5" fill="#bf360c"/>
+        <circle cx="22" cy="60" r="1.8" fill="#8d1a00"/>
+        <circle cx="30" cy="60" r="1.8" fill="#8d1a00"/>
+        {/* Curved grin */}
+        <path d="M20,64 Q26,70 32,64" stroke="#8d1a00" strokeWidth="2" strokeLinecap="round" fill="none"/>
+        {/* Tongue flick */}
+        <path d="M24,66 Q16,74 12,78" stroke="#ff1744" strokeWidth="3" strokeLinecap="round" fill="none"/>
+        <circle cx="11" cy="79" r="3" fill="#ff1744"/>
+        <circle cx="13" cy="77" r="3" fill="#ff1744"/>
+      </svg>
+    </div>
+  );
+
+  // ── ADULT ─────────────────────────────────────────────────────────────────────
+  if (level === 3) return (
+    // Iguana-style, deep teal-navy, big frill behind head, powerful stance
+    <div style={style}>
+      <svg width="140" height="145" viewBox="0 0 140 145">
+        <defs>
+          <linearGradient id="aG" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#80cbc4"/>
+            <stop offset="50%" stopColor="#00897b"/>
+            <stop offset="100%" stopColor="#004d40"/>
+          </linearGradient>
+          <linearGradient id="afrill" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#f48fb1"/>
+            <stop offset="40%" stopColor="#e91e63"/>
+            <stop offset="100%" stopColor="#880e4f"/>
+          </linearGradient>
+          <linearGradient id="aBelly" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#b2dfdb"/>
+            <stop offset="100%" stopColor="#4db6ac"/>
+          </linearGradient>
+        </defs>
+        <ellipse cx="65" cy="140" rx="36" ry="7" fill="rgba(0,0,0,0.2)"/>
+        {/* Long whip tail */}
+        <path d="M94,98 Q118,104 126,88 Q132,74 120,64 Q108,56 100,70 Q96,78 104,82 Q110,85 108,78" fill="none" stroke="#00695c" strokeWidth="11" strokeLinecap="round"/>
+        <path d="M94,98 Q118,104 126,88 Q132,74 120,64 Q108,56 100,70 Q96,78 104,82 Q110,85 108,78" fill="none" stroke="#26a69a" strokeWidth="5" strokeLinecap="round" opacity="0.5"/>
+        <path d="M108,78 Q110,72 106,70" fill="none" stroke="#00695c" strokeWidth="6" strokeLinecap="round"/>
+        {/* Body */}
+        <ellipse cx="65" cy="90" rx="32" ry="24" fill="url(#aG)" stroke="#00695c" strokeWidth="2"/>
+        {/* Scale rows */}
+        {[0,1,2,3].map(row=>[0,1,2,3,4].map(col=>(
+          <ellipse key={`${row}-${col}`} cx={36+col*11+(row%2)*5.5} cy={80+row*9} rx="4" ry="3" fill="#00695c" opacity="0.35" stroke="#004d40" strokeWidth="0.5"/>
+        )))}
+        {/* Belly plate */}
+        <ellipse cx="62" cy="94" rx="22" ry="16" fill="url(#aBelly)" opacity="0.8"/>
+        {/* Belly horizontal lines */}
+        {[86,92,98,104].map(y=>(
+          <line key={y} x1="44" y1={y} x2="80" y2={y} stroke="#80cbc4" strokeWidth="1" opacity="0.4"/>
+        ))}
+        {/* Powerful back legs */}
+        <path d="M76,108 Q86,120 78,132" stroke="#00897b" strokeWidth="12" strokeLinecap="round" fill="none"/>
+        <path d="M78,132 Q70,138 66,134" stroke="#00897b" strokeWidth="6" strokeLinecap="round" fill="none"/>
+        <path d="M78,132 Q80,138 75,139" stroke="#00897b" strokeWidth="5.5" strokeLinecap="round" fill="none"/>
+        <path d="M78,132 Q84,136 82,132" stroke="#00897b" strokeWidth="5" strokeLinecap="round" fill="none"/>
+        <path d="M78,132 Q88,134 88,130" stroke="#00897b" strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+        <path d="M50,108 Q40,120 48,132" stroke="#00897b" strokeWidth="12" strokeLinecap="round" fill="none"/>
+        <path d="M48,132 Q56,138 60,134" stroke="#00897b" strokeWidth="6" strokeLinecap="round" fill="none"/>
+        <path d="M48,132 Q46,138 51,139" stroke="#00897b" strokeWidth="5.5" strokeLinecap="round" fill="none"/>
+        <path d="M48,132 Q42,136 44,132" stroke="#00897b" strokeWidth="5" strokeLinecap="round" fill="none"/>
+        <path d="M48,132 Q38,134 38,130" stroke="#00897b" strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+        {/* Front arms */}
+        <path d="M44,86 Q30,94 24,106" stroke="#00897b" strokeWidth="9" strokeLinecap="round" fill="none"/>
+        <path d="M24,106 Q18,112 14,108" stroke="#00897b" strokeWidth="5.5" strokeLinecap="round" fill="none"/>
+        <path d="M24,106 Q20,114 15,113" stroke="#00897b" strokeWidth="5" strokeLinecap="round" fill="none"/>
+        <path d="M24,106 Q22,114 17,115" stroke="#00897b" strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+        <path d="M86,86 Q100,94 106,106" stroke="#00897b" strokeWidth="9" strokeLinecap="round" fill="none"/>
+        <path d="M106,106 Q112,112 116,108" stroke="#00897b" strokeWidth="5.5" strokeLinecap="round" fill="none"/>
+        <path d="M106,106 Q110,114 115,113" stroke="#00897b" strokeWidth="5" strokeLinecap="round" fill="none"/>
+        <path d="M106,106 Q108,114 113,115" stroke="#00897b" strokeWidth="4.5" strokeLinecap="round" fill="none"/>
+        {/* Neck */}
+        <ellipse cx="65" cy="70" rx="18" ry="12" fill="#00897b"/>
+        {/* FRILL — big dramatic display */}
+        <path d="M24,36 Q30,20 44,18 Q52,16 58,28" fill="url(#afrill)" stroke="#880e4f" strokeWidth="1.2" opacity="0.9"/>
+        <path d="M24,36 Q28,24 38,22 Q48,20 54,30" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="1.5"/>
+        <path d="M104,36 Q98,20 84,18 Q76,16 70,28" fill="url(#afrill)" stroke="#880e4f" strokeWidth="1.2" opacity="0.9"/>
+        {/* Frill ribs */}
+        {[[28,34,36,20],[36,34,40,18],[44,32,46,18],[52,30,52,18]].map(([x1,y1,x2,y2],i)=>(
+          <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#880e4f" strokeWidth="1.2" opacity="0.6"/>
+        ))}
+        {[[102,34,92,20],[94,34,88,18],[86,32,82,18],[78,30,76,18]].map(([x1,y1,x2,y2],i)=>(
+          <line key={i+"r"} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#880e4f" strokeWidth="1.2" opacity="0.6"/>
+        ))}
+        {/* Head */}
+        <ellipse cx="65" cy="50" rx="32" ry="26" fill="url(#aG)" stroke="#00695c" strokeWidth="2"/>
+        {/* Head top ridge */}
+        <path d="M38,40 Q52,30 65,30 Q78,30 92,40" fill="none" stroke="#004d40" strokeWidth="3" strokeLinecap="round"/>
+        {/* Sub-tympanic plate */}
+        <ellipse cx="34" cy="52" rx="9" ry="7" fill="#00695c" stroke="#004d40" strokeWidth="1"/>
+        <ellipse cx="96" cy="52" rx="9" ry="7" fill="#00695c" stroke="#004d40" strokeWidth="1"/>
+        {/* Eyes — with orbital ring */}
+        <circle cx="47" cy="46" r="11" fill="#004d40" stroke="#00695c" strokeWidth="2"/>
+        <circle cx="83" cy="46" r="11" fill="#004d40" stroke="#00695c" strokeWidth="2"/>
+        <circle cx="47" cy="46" r="8" fill="#e0f2f1"/>
+        <circle cx="83" cy="46" r="8" fill="#e0f2f1"/>
+        <circle cx="47" cy="46" r="5.5" fill="#00897b"/>
+        <circle cx="83" cy="46" r="5.5" fill="#00897b"/>
+        <ellipse cx="47" cy="46" rx="2.5" ry="5" fill="#001a14"/>
+        <ellipse cx="83" cy="46" rx="2.5" ry="5" fill="#001a14"/>
+        <circle cx="49" cy="44" r="2" fill="rgba(255,255,255,0.8)"/>
+        <circle cx="85" cy="44" r="2" fill="rgba(255,255,255,0.8)"/>
+        <circle cx="47" cy="50" r="1" fill="rgba(255,255,255,0.35)"/>
+        <circle cx="83" cy="50" r="1" fill="rgba(255,255,255,0.35)"/>
+        {/* Heavy brow ridges */}
+        <path d="M36,38 Q47,32 58,38" stroke="#004d40" strokeWidth="4" fill="none" strokeLinecap="round"/>
+        <path d="M72,38 Q83,32 94,38" stroke="#004d40" strokeWidth="4" fill="none" strokeLinecap="round"/>
+        {/* Long iguana snout */}
+        <path d="M46,64 Q65,60 84,64 Q88,70 84,75 Q65,78 46,75 Q42,70 46,64 Z" fill="#00897b" stroke="#004d40" strokeWidth="1.5"/>
+        <path d="M50,70 Q65,68 80,70" fill="none" stroke="#004d40" strokeWidth="2" strokeLinecap="round"/>
+        <circle cx="56" cy="65" r="2.5" fill="#001a14"/>
+        <circle cx="74" cy="65" r="2.5" fill="#001a14"/>
+        {/* Confident smirk */}
+        <path d="M52,75 Q65,82 78,75" stroke="#001a14" strokeWidth="2.5" strokeLinecap="round" fill="none"/>
+        <path d="M52,75 Q58,80 65,78" fill="rgba(0,150,136,0.3)"/>
+        {/* Dewlap — teal */}
+        <path d="M52,76 Q65,88 78,76" fill="#00e5ff" opacity="0.55"/>
+        {/* Neck dewlap spines */}
+        {[0,1,2,3,4,5,6,7,8].map(i=>(
+          <line key={i} x1={50+i*3.6} y1={60} x2={48+i*3.6} y2={52} stroke="#004d40" strokeWidth="2" strokeLinecap="round"/>
+        ))}
+      </svg>
+    </div>
+  );
+
+  // ── WATER DRAGON ─────────────────────────────────────────────────────────────
+  return (
+    <div style={style}>
+      <svg width="155" height="165" viewBox="0 0 155 165">
+        <defs>
+          <linearGradient id="dG" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#b39ddb"/>
+            <stop offset="35%" stopColor="#5e35b1"/>
+            <stop offset="70%" stopColor="#1a237e"/>
+            <stop offset="100%" stopColor="#0d0030"/>
+          </linearGradient>
+          <linearGradient id="dWing" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#7c4dff" stopOpacity="0.9"/>
+            <stop offset="50%" stopColor="#311b92" stopOpacity="0.7"/>
+            <stop offset="100%" stopColor="#1a0050" stopOpacity="0.3"/>
+          </linearGradient>
+          <linearGradient id="dBelly" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#e3f2fd"/>
+            <stop offset="50%" stopColor="#90caf9"/>
+            <stop offset="100%" stopColor="#1565c0"/>
+          </linearGradient>
+          <radialGradient id="dEye" cx="35%" cy="35%">
+            <stop offset="0%" stopColor="#00ffff"/>
+            <stop offset="50%" stopColor="#00bcd4"/>
+            <stop offset="100%" stopColor="#006064"/>
+          </radialGradient>
+          <radialGradient id="dCore" cx="50%" cy="50%">
+            <stop offset="0%" stopColor="rgba(0,229,255,0.6)"/>
+            <stop offset="100%" stopColor="rgba(0,100,180,0)"/>
+          </radialGradient>
+          <filter id="df" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="4" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <filter id="df2" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="2.5" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+
+        {/* Aura rings */}
+        <circle cx="75" cy="100" r="62" fill="url(#dCore)" opacity="0.4"/>
+        <circle cx="75" cy="100" r="52" fill="none" stroke="rgba(0,229,255,0.18)" strokeWidth="10"/>
+        <circle cx="75" cy="100" r="42" fill="none" stroke="rgba(124,77,255,0.15)" strokeWidth="6"/>
+        <ellipse cx="75" cy="158" rx="44" ry="8" fill="rgba(0,0,0,0.25)"/>
+
+        {/* WINGS — large membranous */}
+        <path d="M34,70 Q2,40 4,8 Q18,24 26,48 Q32,64 38,78 Z" fill="url(#dWing)" stroke="#4a148c" strokeWidth="1.5"/>
+        {/* Wing veins */}
+        <path d="M38,78 Q24,52 10,20" stroke="rgba(179,157,219,0.4)" strokeWidth="1.5" fill="none"/>
+        <path d="M38,78 Q30,48 18,26" stroke="rgba(179,157,219,0.3)" strokeWidth="1.2" fill="none"/>
+        <path d="M38,78 Q36,52 28,36" stroke="rgba(179,157,219,0.25)" strokeWidth="1" fill="none"/>
+        <path d="M116,70 Q148,40 146,8 Q132,24 124,48 Q118,64 112,78 Z" fill="url(#dWing)" stroke="#4a148c" strokeWidth="1.5"/>
+        <path d="M112,78 Q126,52 140,20" stroke="rgba(179,157,219,0.4)" strokeWidth="1.5" fill="none"/>
+        <path d="M112,78 Q120,48 132,26" stroke="rgba(179,157,219,0.3)" strokeWidth="1.2" fill="none"/>
+        <path d="M112,78 Q114,52 122,36" stroke="rgba(179,157,219,0.25)" strokeWidth="1" fill="none"/>
+
+        {/* Tail — serpentine with glowing tip */}
+        <path d="M100,110 Q130,118 136,100 Q142,82 128,70 Q116,60 108,76 Q104,86 112,90 Q118,93 115,85 Q112,78 105,82" fill="none" stroke="#311b92" strokeWidth="13" strokeLinecap="round"/>
+        <path d="M100,110 Q130,118 136,100 Q142,82 128,70 Q116,60 108,76 Q104,86 112,90 Q118,93 115,85 Q112,78 105,82" fill="none" stroke="#7c4dff" strokeWidth="7" strokeLinecap="round" opacity="0.6"/>
+        <path d="M100,110 Q130,118 136,100 Q142,82 128,70 Q116,60 108,76 Q104,86 112,90 Q118,93 115,85 Q112,78 105,82" fill="none" stroke="#00e5ff" strokeWidth="2" strokeLinecap="round" opacity="0.4"/>
+        {/* Tail tip spark */}
+        <circle cx="105" cy="82" r="6" fill="#00e5ff" filter="url(#df2)" opacity="0.9"/>
+        <circle cx="105" cy="82" r="3" fill="#fff"/>
+
+        {/* Body */}
+        <ellipse cx="74" cy="100" rx="36" ry="28" fill="url(#dG)" stroke="#1a237e" strokeWidth="2.5"/>
+        {/* Glowing belly */}
+        <ellipse cx="72" cy="105" rx="24" ry="19" fill="url(#dBelly)" opacity="0.7"/>
+        <ellipse cx="72" cy="105" rx="16" ry="13" fill="rgba(0,229,255,0.2)"/>
+        {/* Scale pattern */}
+        {[0,1,2,3].map(row=>[0,1,2,3,4].map(col=>(
+          <path key={`${row}-${col}`}
+            d={`M${42+col*12+(row%2)*6},${88+row*9} l6,0 l3,5 l-3,5 l-6,0 l-3,-5 Z`}
+            fill="#3949ab" opacity="0.3" stroke="#1a237e" strokeWidth="0.5"/>
+        )))}
+
+        {/* Powerful back legs with claws */}
+        <path d="M86,118 Q98,132 88,144" stroke="#3949ab" strokeWidth="13" strokeLinecap="round" fill="none"/>
+        <path d="M88,144 Q80,150 76,146" stroke="#3949ab" strokeWidth="7" strokeLinecap="round" fill="none"/>
+        <path d="M88,144 Q90,151 85,153" stroke="#3949ab" strokeWidth="6.5" strokeLinecap="round" fill="none"/>
+        <path d="M88,144 Q95,149 94,144" stroke="#3949ab" strokeWidth="6" strokeLinecap="round" fill="none"/>
+        <path d="M88,144 Q98,147 99,142" stroke="#3949ab" strokeWidth="5.5" strokeLinecap="round" fill="none"/>
+        {/* Claw tips glow */}
+        {[[76,146],[85,153],[94,144],[99,142]].map(([x,y],i)=>(
+          <circle key={i} cx={x} cy={y} r="3.5" fill="#00e5ff" opacity="0.7" filter="url(#df2)"/>
+        ))}
+        <path d="M58,118 Q46,132 56,144" stroke="#3949ab" strokeWidth="13" strokeLinecap="round" fill="none"/>
+        <path d="M56,144 Q64,150 68,146" stroke="#3949ab" strokeWidth="7" strokeLinecap="round" fill="none"/>
+        <path d="M56,144 Q54,151 59,153" stroke="#3949ab" strokeWidth="6.5" strokeLinecap="round" fill="none"/>
+        <path d="M56,144 Q49,149 50,144" stroke="#3949ab" strokeWidth="6" strokeLinecap="round" fill="none"/>
+        <path d="M56,144 Q46,147 45,142" stroke="#3949ab" strokeWidth="5.5" strokeLinecap="round" fill="none"/>
+        {[[68,146],[59,153],[50,144],[45,142]].map(([x,y],i)=>(
+          <circle key={i} cx={x} cy={y} r="3.5" fill="#00e5ff" opacity="0.7" filter="url(#df2)"/>
+        ))}
+        {/* Front arms */}
+        <path d="M50,96 Q34,106 26,118" stroke="#3949ab" strokeWidth="10" strokeLinecap="round" fill="none"/>
+        <path d="M26,118 Q18,124 14,120" stroke="#3949ab" strokeWidth="6" strokeLinecap="round" fill="none"/>
+        <path d="M26,118 Q22,126 16,125" stroke="#3949ab" strokeWidth="5.5" strokeLinecap="round" fill="none"/>
+        <path d="M26,118 Q24,126 18,128" stroke="#3949ab" strokeWidth="5" strokeLinecap="round" fill="none"/>
+        {[[14,120],[16,125],[18,128]].map(([x,y],i)=>(
+          <circle key={i} cx={x} cy={y} r="3" fill="#00e5ff" opacity="0.7" filter="url(#df2)"/>
+        ))}
+        <path d="M98,96 Q114,106 122,118" stroke="#3949ab" strokeWidth="10" strokeLinecap="round" fill="none"/>
+        <path d="M122,118 Q130,124 134,120" stroke="#3949ab" strokeWidth="6" strokeLinecap="round" fill="none"/>
+        <path d="M122,118 Q126,126 132,125" stroke="#3949ab" strokeWidth="5.5" strokeLinecap="round" fill="none"/>
+        <path d="M122,118 Q124,126 130,128" stroke="#3949ab" strokeWidth="5" strokeLinecap="round" fill="none"/>
+        {[[134,120],[132,125],[130,128]].map(([x,y],i)=>(
+          <circle key={i} cx={x} cy={y} r="3" fill="#00e5ff" opacity="0.7" filter="url(#df2)"/>
+        ))}
+
+        {/* Neck */}
+        <ellipse cx="74" cy="76" rx="20" ry="14" fill="#3949ab"/>
+        {/* Neck scales */}
+        {[0,1,2].map(i=>(
+          <ellipse key={i} cx={60+i*14} cy={76} rx="5" ry="3.5" fill="#1a237e" opacity="0.5"/>
+        ))}
+
+        {/* Head */}
+        <ellipse cx="74" cy="56" rx="35" ry="30" fill="url(#dG)" stroke="#1a237e" strokeWidth="2.5"/>
+        <ellipse cx="74" cy="42" rx="24" ry="14" fill="#3949ab" opacity="0.4"/>
+
+        {/* CROWN HORNS — 5 horns like a true dragon king */}
+        <polygon points="74,6 69,26 79,26" fill="#ffd700" stroke="#f57f17" strokeWidth="1.2"/>
+        <polygon points="58,10 54,26 64,26" fill="#ffd700" stroke="#f57f17" strokeWidth="1"/>
+        <polygon points="90,10 86,26 96,26" fill="#ffd700" stroke="#f57f17" strokeWidth="1"/>
+        <polygon points="46,18 42,30 50,30" fill="#ffb300" stroke="#f57f17" strokeWidth="0.8"/>
+        <polygon points="102,18 98,30 106,30" fill="#ffb300" stroke="#f57f17" strokeWidth="0.8"/>
+        {/* Horn gems */}
+        <circle cx="74" cy="6" r="5" fill="#00e5ff" filter="url(#df)" opacity="0.95"/>
+        <circle cx="58" cy="10" r="4" fill="#7c4dff" filter="url(#df2)"/>
+        <circle cx="90" cy="10" r="4" fill="#7c4dff" filter="url(#df2)"/>
+        <circle cx="74" cy="6" r="2.5" fill="#fff"/>
+
+        {/* Dramatic brow bones */}
+        <path d="M42,46 Q54,38 64,44" stroke="#0d0030" strokeWidth="4.5" fill="none" strokeLinecap="round"/>
+        <path d="M84,44 Q94,38 106,46" stroke="#0d0030" strokeWidth="4.5" fill="none" strokeLinecap="round"/>
+        <path d="M42,46 Q54,38 64,44" stroke="#7c4dff" strokeWidth="1.5" fill="none" strokeLinecap="round" opacity="0.5"/>
+        <path d="M84,44 Q94,38 106,46" stroke="#7c4dff" strokeWidth="1.5" fill="none" strokeLinecap="round" opacity="0.5"/>
+
+        {/* Long angular snout */}
+        <path d="M48,70 Q74,65 100,70 Q104,78 100,84 Q74,88 48,84 Q44,78 48,70 Z" fill="#3949ab" stroke="#1a237e" strokeWidth="1.5"/>
+        <path d="M52,77 Q74,74 96,77" fill="none" stroke="#1a237e" strokeWidth="2" strokeLinecap="round"/>
+        {/* Nostril glow */}
+        <circle cx="58" cy="71" r="3" fill="#00e5ff" opacity="0.8" filter="url(#df2)"/>
+        <circle cx="90" cy="71" r="3" fill="#00e5ff" opacity="0.8" filter="url(#df2)"/>
+
+        {/* GLOWING EYES — the crown jewel */}
+        <circle cx="55" cy="52" r="13" fill="#0d0030" stroke="#311b92" strokeWidth="2.5"/>
+        <circle cx="93" cy="52" r="13" fill="#0d0030" stroke="#311b92" strokeWidth="2.5"/>
+        {/* Eye glow halo */}
+        <circle cx="55" cy="52" r="13" fill="none" stroke="rgba(0,229,255,0.5)" strokeWidth="4" filter="url(#df2)"/>
+        <circle cx="93" cy="52" r="13" fill="none" stroke="rgba(0,229,255,0.5)" strokeWidth="4" filter="url(#df2)"/>
+        <circle cx="55" cy="52" r="9.5" fill="url(#dEye)"/>
+        <circle cx="93" cy="52" r="9.5" fill="url(#dEye)"/>
+        {/* Slit pupils */}
+        <ellipse cx="55" cy="52" rx="3.5" ry="8" fill="#000014"/>
+        <ellipse cx="93" cy="52" rx="3.5" ry="8" fill="#000014"/>
+        {/* Eye highlights */}
+        <circle cx="58" cy="48" r="2.8" fill="rgba(255,255,255,0.85)"/>
+        <circle cx="96" cy="48" r="2.8" fill="rgba(255,255,255,0.85)"/>
+        <circle cx="52" cy="56" r="1.5" fill="rgba(0,229,255,0.6)"/>
+        <circle cx="90" cy="56" r="1.5" fill="rgba(0,229,255,0.6)"/>
+
+        {/* Fierce toothy grin */}
+        <path d="M55,83 Q74,92 93,83" stroke="#000014" strokeWidth="3" strokeLinecap="round" fill="rgba(0,50,100,0.4)"/>
+        {/* Upper fangs */}
+        <polygon points="61,83 58,91 64,91" fill="#e0f7fa" stroke="#90caf9" strokeWidth="0.5"/>
+        <polygon points="69,84 66,92 72,92" fill="#e0f7fa" stroke="#90caf9" strokeWidth="0.5"/>
+        <polygon points="77,84 74,92 80,92" fill="#e0f7fa" stroke="#90caf9" strokeWidth="0.5"/>
+        <polygon points="85,83 82,91 88,91" fill="#e0f7fa" stroke="#90caf9" strokeWidth="0.5"/>
+        {/* Fang tips glow */}
+        {[[61,91],[69,92],[77,92],[85,91]].map(([x,y],i)=>(
+          <circle key={i} cx={x} cy={y} r="2" fill="#00e5ff" opacity="0.6"/>
+        ))}
+
+        {/* Big glowing dewlap */}
+        <path d="M58,86 Q74,100 90,86" fill="url(#dWing)" opacity="0.85"/>
+        <path d="M58,86 Q74,100 90,86" fill="none" stroke="rgba(0,229,255,0.5)" strokeWidth="2"/>
+
+        {/* Massive dorsal crest — crown of spines */}
+        {[0,1,2,3,4,5,6,7,8,9].map(i=>(
+          <polygon key={i}
+            points={`${58+i*4},${66-i*3} ${55+i*4},${56-i*3} ${61+i*4},${56-i*3}`}
+            fill="#1a237e" stroke="#7c4dff" strokeWidth="0.8" opacity="0.9"/>
+        ))}
+        {/* Crest tip glow */}
+        <circle cx="94" cy="37" r="4" fill="#00e5ff" opacity="0.6" filter="url(#df2)"/>
+      </svg>
+    </div>
+  );
+}
+
+// ─── SNAKE GAME ──────────────────────────────────────────────────────────────
+function SnakeGame({ onWin, onClose }) {
+  const canvasRef = useRef(null);
+  const gameRef = useRef({ snake: [{x:10,y:10}], dir:{x:1,y:0}, food:{x:15,y:15}, score:0, running:true, interval:null });
+  const [score, setScore] = useState(0);
+  const [status, setStatus] = useState("playing"); // playing, won, lost
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    const G = gameRef.current;
+    const SIZE = 20, COLS = 20, ROWS = 20;
+
+    const draw = () => {
+      ctx.fillStyle = "#0a1628";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // grid
+      ctx.strokeStyle = "#1a2a3a";
+      for(let i=0;i<COLS;i++) for(let j=0;j<ROWS;j++) {
+        ctx.strokeRect(i*SIZE,j*SIZE,SIZE,SIZE);
+      }
+      // food
+      ctx.font = `${SIZE-2}px serif`;
+      ctx.fillText("💧", G.food.x*SIZE+1, G.food.y*SIZE+SIZE-2);
+      // snake
+      G.snake.forEach((s,i) => {
+        ctx.fillStyle = i===0 ? "#00e5ff" : `hsl(${190+i*3},80%,${50-i*1.5}%)`;
+        ctx.fillRect(s.x*SIZE+1, s.y*SIZE+1, SIZE-2, SIZE-2);
+      });
+    };
+
+    const step = () => {
+      if(!G.running) return;
+      const head = { x: G.snake[0].x + G.dir.x, y: G.snake[0].y + G.dir.y };
+      if(head.x<0||head.x>=COLS||head.y<0||head.y>=ROWS||G.snake.some(s=>s.x===head.x&&s.y===head.y)){
+        G.running=false; setStatus("lost"); clearInterval(G.interval); return;
+      }
+      G.snake.unshift(head);
+      if(head.x===G.food.x&&head.y===G.food.y){
+        G.score++; setScore(G.score);
+        if(G.score>=5){ G.running=false; setStatus("won"); clearInterval(G.interval); return; }
+        do { G.food={x:Math.floor(Math.random()*COLS),y:Math.floor(Math.random()*ROWS)}; }
+        while(G.snake.some(s=>s.x===G.food.x&&s.y===G.food.y));
+      } else G.snake.pop();
+      draw();
+    };
+
+    draw();
+    G.interval = setInterval(step, 150);
+
+    const onKey = e => {
+      const dirs = { ArrowUp:{x:0,y:-1},ArrowDown:{x:0,y:1},ArrowLeft:{x:-1,y:0},ArrowRight:{x:1,y:0} };
+      if(dirs[e.key] && !(dirs[e.key].x===-G.dir.x && dirs[e.key].y===-G.dir.y)){
+        G.dir = dirs[e.key]; e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { clearInterval(G.interval); window.removeEventListener("keydown", onKey); };
+  }, []);
+
+  // touch controls
+  const touchStart = useRef(null);
+  const onTouchStart = e => touchStart.current = {x:e.touches[0].clientX,y:e.touches[0].clientY};
+  const onTouchEnd = e => {
+    if(!touchStart.current) return;
+    const dx=e.changedTouches[0].clientX-touchStart.current.x, dy=e.changedTouches[0].clientY-touchStart.current.y;
+    const G=gameRef.current;
+    if(Math.abs(dx)>Math.abs(dy)){
+      if(dx>10&&G.dir.x!==-1) G.dir={x:1,y:0};
+      else if(dx<-10&&G.dir.x!==1) G.dir={x:-1,y:0};
+    } else {
+      if(dy>10&&G.dir.y!==-1) G.dir={x:0,y:1};
+      else if(dy<-10&&G.dir.y!==1) G.dir={x:0,y:-1};
+    }
+  };
+
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",zIndex:1000}}>
+      <div style={{background:"#0a1628",borderRadius:16,padding:20,border:"2px solid #00e5ff",maxWidth:440,width:"100%",margin:"0 16px"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+          <h2 style={{color:"#00e5ff",fontFamily:"monospace",margin:0}}>🐍 Snake del Agua</h2>
+          <span style={{color:"#fff",fontFamily:"monospace"}}>💧 {score}/5</span>
+        </div>
+        <p style={{color:"#7ec8e3",fontFamily:"monospace",fontSize:12,marginBottom:12,margin:"0 0 12px"}}>¡Recolecta 5 gotas de agua para ganar un protector de racha!</p>
+        <canvas ref={canvasRef} width={400} height={400} style={{width:"100%",borderRadius:8,display:"block"}} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}/>
+        <div style={{display:"flex",gap:8,marginTop:12,justifyContent:"center"}}>
+          {["↑","↓","←","→"].map((d,i)=>{
+            const dirs=[{x:0,y:-1},{x:0,y:1},{x:-1,y:0},{x:1,y:0}];
+            return <button key={d} onClick={()=>{const G=gameRef.current;if(!(dirs[i].x===-G.dir.x&&dirs[i].y===-G.dir.y))G.dir=dirs[i];}} style={{padding:"10px 16px",background:"#1a2a3a",border:"1px solid #00e5ff",color:"#00e5ff",borderRadius:8,cursor:"pointer",fontSize:18}}>{d}</button>
+          })}
+        </div>
+        {status!=="playing" && (
+          <div style={{marginTop:16,textAlign:"center"}}>
+            {status==="won" ? (
+              <><p style={{color:"#4caf50",fontFamily:"monospace",fontSize:18}}>🎉 ¡Ganaste! Protector de racha obtenido</p>
+              <button onClick={onWin} style={{marginTop:8,padding:"10px 24px",background:"#4caf50",border:"none",color:"#fff",borderRadius:8,cursor:"pointer",fontFamily:"monospace",fontSize:14}}>¡Genial!</button></>
+            ) : (
+              <><p style={{color:"#f44336",fontFamily:"monospace",fontSize:18}}>💀 Game over. Inténtalo de nuevo</p>
+              <div style={{display:"flex",gap:8,justifyContent:"center",marginTop:8}}>
+                <button onClick={onClose} style={{padding:"10px 20px",background:"#333",border:"none",color:"#fff",borderRadius:8,cursor:"pointer",fontFamily:"monospace",fontSize:13}}>Salir</button>
+              </div></>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── MARIO GAME ──────────────────────────────────────────────────────────────
+function MarioGame({ onFinish, onClose }) {
+  const canvasRef = useRef(null);
+  const stateRef = useRef(null);
+  const rafRef = useRef(null);
+  const keysRef = useRef({});
+  const touchRef = useRef({});
+  const restartRef = useRef(false);
+  const [uiScore, setUiScore] = useState(0);
+  const [uiLives, setUiLives] = useState(3);
+  const [uiCoins, setUiCoins] = useState(0);
+  const [phase, setPhase] = useState("playing"); // playing | dead | won
+
+  const W = 360, H = 280;
+  const GROUND = H - 36;
+  const TILE = 24;
+
+  // Build level
+  const buildLevel = () => {
+    const platforms = [
+      // ground strip
+      ...Array.from({length:20},(_,i)=>({x:i*TILE, y:GROUND, w:TILE, h:TILE, type:"ground"})),
+      // gaps — row 2 (water gap!) at x 5
+      {x:5*TILE,y:GROUND-TILE*2,w:TILE*2,h:TILE,type:"platform"},
+      {x:8*TILE,y:GROUND-TILE*3,w:TILE*2,h:TILE,type:"platform"},
+      {x:11*TILE,y:GROUND-TILE*2,w:TILE*2,h:TILE,type:"platform"},
+      {x:14*TILE,y:GROUND-TILE*4,w:TILE,h:TILE,type:"platform"},
+      // elevated final
+      {x:16*TILE,y:GROUND-TILE*2,w:TILE*4,h:TILE,type:"platform"},
+    ];
+    // Remove ground under gaps
+    const gapTiles = new Set([7,8,9,10]);
+    const filteredGround = platforms.filter(p => !(p.type==="ground" && gapTiles.has(p.x/TILE)));
+
+    const coins = [
+      {x:5*TILE+4, y:GROUND-TILE*3-8, w:14,h:14,collected:false},
+      {x:8*TILE+4, y:GROUND-TILE*4-8, w:14,h:14,collected:false},
+      {x:9*TILE+4, y:GROUND-TILE*4-8, w:14,h:14,collected:false},
+      {x:11*TILE+4, y:GROUND-TILE*3-8, w:14,h:14,collected:false},
+      {x:14*TILE+5, y:GROUND-TILE*5-8, w:14,h:14,collected:false},
+      {x:16*TILE+4, y:GROUND-TILE*3-8, w:14,h:14,collected:false},
+      {x:17*TILE+4, y:GROUND-TILE*3-8, w:14,h:14,collected:false},
+      {x:18*TILE+4, y:GROUND-TILE*3-8, w:14,h:14,collected:false},
+    ];
+    const enemies = [
+      {x:3*TILE, y:GROUND-TILE, w:TILE-2,h:TILE-2, vx:-0.8, alive:true, type:"goomba"},
+      {x:12*TILE, y:GROUND-TILE*3-TILE, w:TILE-2,h:TILE-2, vx:-0.6, alive:true, type:"goomba"},
+      {x:17*TILE, y:GROUND-TILE*3-TILE, w:TILE-2,h:TILE-2, vx:0.7, alive:true, type:"goomba"},
+    ];
+    const flag = {x:19*TILE, y:GROUND-TILE*5, w:TILE*0.5, h:TILE*5};
+    return { platforms:filteredGround, coins, enemies, flag };
+  };
+
+  useEffect(()=>{
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    const lvl = buildLevel();
+
+    const gs = {
+      player: {x:TILE, y:GROUND-TILE*2, w:20, h:24, vx:0, vy:0, onGround:false, dead:false, facingRight:true, blinkTimer:0},
+      cam: 0,
+      score: 0,
+      coins: 0,
+      lives: 3,
+      ...lvl,
+      particles: [],
+      invincible: 0,
+      ended: false,
+    };
+    stateRef.current = gs;
+
+    const GRAVITY = 0.45, JUMP = -9.5, SPEED = 2.8;
+
+    const collideRect = (a,b) =>
+      a.x < b.x+b.w && a.x+a.w > b.x &&
+      a.y < b.y+b.h && a.y+a.h > b.y;
+
+    const addParticle = (x,y,color) => {
+      for(let i=0;i<6;i++) gs.particles.push({
+        x, y, vx:(Math.random()-0.5)*4, vy:-(Math.random()*3+1),
+        life:30, color, r:3+Math.random()*3
+      });
+    };
+
+    const drawTile = (ctx, x, y, type) => {
+      const cx = x - gs.cam;
+      if(cx < -TILE || cx > W+TILE) return;
+      if(type==="ground"){
+        ctx.fillStyle="#8B6340";
+        ctx.fillRect(cx,y,TILE,TILE);
+        ctx.fillStyle="#5a9a28";
+        ctx.fillRect(cx,y,TILE,8);
+        ctx.strokeStyle="rgba(0,0,0,0.15)";
+        ctx.strokeRect(cx,y,TILE,TILE);
+      } else {
+        ctx.fillStyle="#7a6a3a";
+        ctx.fillRect(cx,y,TILE,TILE);
+        ctx.fillStyle="#a08840";
+        ctx.fillRect(cx+2,y+2,TILE-4,8);
+        ctx.strokeStyle="rgba(0,0,0,0.2)";
+        ctx.strokeRect(cx,y,TILE,TILE);
+      }
+    };
+
+    const drawPlayer = (ctx, p) => {
+      const px = p.x - gs.cam;
+      if(p.blinkTimer > 0 && Math.floor(p.blinkTimer/4)%2===0) return;
+      ctx.save();
+      if(!p.facingRight){ ctx.translate(px+p.w, p.y); ctx.scale(-1,1); }
+      else { ctx.translate(px, p.y); }
+      // Body
+      ctx.fillStyle="#5aba38";
+      ctx.fillRect(2,8,p.w-4,p.h-8);
+      // Belly
+      ctx.fillStyle="#a8e06a";
+      ctx.fillRect(5,12,p.w-10,p.h-16);
+      // Head
+      ctx.fillStyle="#5aba38";
+      ctx.fillRect(0,0,p.w,12);
+      // Eyes
+      ctx.fillStyle="#fff";
+      ctx.fillRect(p.w-9,2,6,6);
+      ctx.fillStyle="#1a1a00";
+      ctx.fillRect(p.w-7,3,3,3);
+      // Cap
+      ctx.fillStyle="#00b4d8";
+      ctx.fillRect(0,0,p.w,4);
+      ctx.fillRect(-2,2,p.w+4,3);
+      // Legs
+      ctx.fillStyle="#1060b0";
+      ctx.fillRect(2,p.h-8,7,8);
+      ctx.fillRect(p.w-9,p.h-8,7,8);
+      ctx.restore();
+    };
+
+    const drawGoomba = (ctx, e) => {
+      if(!e.alive) return;
+      const ex = e.x - gs.cam;
+      if(ex < -TILE || ex > W+TILE) return;
+      ctx.fillStyle="#8b4513";
+      ctx.fillRect(ex+2,e.y+e.h/2,e.w-4,e.h/2);
+      ctx.fillStyle="#a0522d";
+      ctx.beginPath();
+      ctx.ellipse(ex+e.w/2,e.y+e.h/2,e.w/2,e.h/2,0,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle="#fff";
+      ctx.fillRect(ex+3,e.y+5,5,5);
+      ctx.fillRect(ex+e.w-8,e.y+5,5,5);
+      ctx.fillStyle="#1a0000";
+      ctx.fillRect(ex+5,e.y+7,3,3);
+      ctx.fillRect(ex+e.w-6,e.y+7,3,3);
+      // Angry brows
+      ctx.fillStyle="#3a0000";
+      ctx.fillRect(ex+2,e.y+3,7,2);
+      ctx.fillRect(ex+e.w-9,e.y+3,7,2);
+    };
+
+    const drawCoin = (ctx, c) => {
+      if(c.collected) return;
+      const cx = c.x - gs.cam;
+      const t = Date.now()/400;
+      const wobble = Math.sin(t+c.x)*0.8;
+      ctx.save();
+      ctx.translate(cx+c.w/2, c.y+c.h/2);
+      ctx.scale(Math.cos(wobble+c.x*0.1)*0.7+0.5, 1);
+      ctx.fillStyle="#FFD700";
+      ctx.beginPath();
+      ctx.arc(0,0,c.w/2,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle="#FFF176";
+      ctx.beginPath();
+      ctx.arc(-2,-2,c.w/4,0,Math.PI*2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const drawFlag = (ctx, f) => {
+      const fx = f.x - gs.cam;
+      ctx.fillStyle="#aaa";
+      ctx.fillRect(fx+f.w/2-1,f.y,3,f.h);
+      ctx.fillStyle="#4caf50";
+      ctx.beginPath();
+      ctx.moveTo(fx+f.w/2+2,f.y);
+      ctx.lineTo(fx+f.w/2+18,f.y+8);
+      ctx.lineTo(fx+f.w/2+2,f.y+16);
+      ctx.fill();
+      ctx.fillStyle="#FFD700";
+      ctx.beginPath();
+      ctx.arc(fx+f.w/2+2,f.y,4,0,Math.PI*2);
+      ctx.fill();
+    };
+
+    const update = () => {
+      const p = gs.player;
+      if(gs.ended) return;
+      if(gs.invincible > 0) gs.invincible--;
+      if(p.blinkTimer > 0) p.blinkTimer--;
+
+      // Input
+      const left = keysRef.current["ArrowLeft"]||keysRef.current["a"]||touchRef.current.left;
+      const right = keysRef.current["ArrowRight"]||keysRef.current["d"]||touchRef.current.right;
+      const jump = keysRef.current["ArrowUp"]||keysRef.current["w"]||keysRef.current[" "]||touchRef.current.jump;
+
+      if(left){ p.vx=-SPEED; p.facingRight=false; }
+      else if(right){ p.vx=SPEED; p.facingRight=true; }
+      else p.vx *= 0.7;
+
+      if(jump && p.onGround){ p.vy=JUMP; p.onGround=false; }
+
+      p.vy += GRAVITY;
+      p.vy = Math.min(p.vy, 14);
+      p.x += p.vx;
+      p.y += p.vy;
+
+      // Platform collision
+      p.onGround = false;
+      gs.platforms.forEach(pl=>{
+        if(!collideRect(p,pl)) return;
+        const overlapX = Math.min(p.x+p.w,pl.x+pl.w)-Math.max(p.x,pl.x);
+        const overlapY = Math.min(p.y+p.h,pl.y+pl.h)-Math.max(p.y,pl.y);
+        if(overlapX > overlapY){
+          if(p.y+p.h/2 < pl.y+pl.h/2){ p.y=pl.y-p.h; p.vy=0; p.onGround=true; }
+          else { p.y=pl.y+pl.h; p.vy=0; }
+        } else {
+          if(p.x+p.w/2 < pl.x+pl.w/2){ p.x=pl.x-p.w; }
+          else { p.x=pl.x+pl.w; }
+          p.vx=0;
+        }
+      });
+
+      // Boundaries
+      if(p.x < 0) p.x=0;
+      if(p.y > H+60){ // fell into pit
+        gs.lives--;
+        p.x=TILE; p.y=GROUND-TILE*2; p.vx=0; p.vy=0;
+        gs.cam=0;
+        p.blinkTimer=80;
+        gs.invincible=80;
+        setUiLives(gs.lives);
+        if(gs.lives<=0){gs.ended=true;setPhase("dead");}
+        return;
+      }
+
+      // Camera
+      const targetCam = Math.max(0, p.x - W*0.35);
+      gs.cam += (targetCam - gs.cam)*0.1;
+
+      // Coin collection
+      gs.coins = gs.coins;
+      gs.coins_list = gs.coins_list || 0;
+      gs.coinItems = gs.coinItems || gs.coins;
+      gs.coins_arr = gs.coins_arr || gs.coins;
+
+      gs.coins_data = gs.coins_data !== undefined ? gs.coins_data : 0;
+      let coinsNow = 0;
+      gs.coins_arr2 = gs.coins_arr2 !== undefined ? gs.coins_arr2 : 0;
+
+      gs.coins_track = gs.coins_track !== undefined ? gs.coins_track : 0;
+      gs.coinItems_arr = gs.coinItems_arr || gs.coinItems;
+
+      // Simplified — just track via gs.coinCount
+      if(gs.coinCount===undefined) gs.coinCount=0;
+      gs.coinsCollected = gs.coinsCollected || [];
+      gs.allCoins = gs.allCoins || gs.coins_data;
+
+      gs.allCoinsList = gs.coins;
+      gs.coins.forEach((c,i)=>{
+        if(c.collected) return;
+        if(collideRect(p,c)){
+          c.collected=true;
+          gs.coinCount++;
+          gs.score+=10;
+          addParticle(c.x+7,c.y+7,"#FFD700");
+          setUiCoins(gs.coinCount);
+          setUiScore(gs.score);
+        }
+      });
+
+      // Enemies
+      gs.enemies.forEach(e=>{
+        if(!e.alive) return;
+        // Bounce off platforms/edges
+        let hitWall=false;
+        gs.platforms.forEach(pl=>{
+          if(!collideRect(e,pl)) return;
+          const overlapX=Math.min(e.x+e.w,pl.x+pl.w)-Math.max(e.x,pl.x);
+          const overlapY=Math.min(e.y+e.h,pl.y+pl.h)-Math.max(e.y,pl.y);
+          if(overlapX>overlapY){
+            if(e.y+e.h/2<pl.y+pl.h/2){e.y=pl.y-e.h;} else{e.y=pl.y+pl.h;}
+          } else { e.vx=-e.vx; hitWall=true; }
+        });
+        e.x+=e.vx;
+        if(e.x<0||e.x>20*TILE) e.vx=-e.vx;
+        // Player vs enemy
+        if(gs.invincible>0) return;
+        if(!collideRect(p,e)) return;
+        const stompThreshold = e.y + 4;
+        if(p.y+p.h-6 < stompThreshold && p.vy > 0){
+          // Stomp
+          e.alive=false;
+          p.vy=-6;
+          gs.score+=50;
+          addParticle(e.x+e.w/2,e.y,"#ff6b00");
+          setUiScore(gs.score);
+        } else {
+          // Hurt
+          gs.lives--;
+          setUiLives(gs.lives);
+          p.vy=-5; p.vx= p.x<e.x ? -3 : 3;
+          gs.invincible=90;
+          p.blinkTimer=90;
+          if(gs.lives<=0){gs.ended=true;setPhase("dead");}
+        }
+      });
+
+      // Flag
+      if(collideRect(p,{x:gs.flag.x,y:gs.flag.y,w:24,h:gs.flag.h})){
+        gs.ended=true;
+        const coinsBonus = gs.coinCount * 5;
+        const happBonus = Math.min(20, gs.score/20);
+        setPhase({won:true, coins: 20+coinsBonus, happiness: Math.round(happBonus)});
+      }
+    };
+
+    const render = ()=>{
+      ctx.clearRect(0,0,W,H);
+
+      // Sky gradient
+      const sky = ctx.createLinearGradient(0,0,0,H);
+      sky.addColorStop(0,"#1a4a8a");
+      sky.addColorStop(0.6,"#2a6abf");
+      sky.addColorStop(1,"#4a9ad8");
+      ctx.fillStyle=sky;
+      ctx.fillRect(0,0,W,H);
+
+      // Clouds
+      [[60,40],[160,55],[280,35],[380-gs.cam*0.2,48]].forEach(([cx,cy])=>{
+        const x = (cx - gs.cam*0.15 + W*2) % (W*1.5) - 100;
+        ctx.fillStyle="rgba(255,255,255,0.85)";
+        ctx.beginPath();ctx.arc(x,cy,18,0,Math.PI*2);ctx.fill();
+        ctx.beginPath();ctx.arc(x+18,cy+4,14,0,Math.PI*2);ctx.fill();
+        ctx.beginPath();ctx.arc(x-15,cy+5,12,0,Math.PI*2);ctx.fill();
+      });
+
+      // Water gap visual
+      const gapLeft = 7*TILE - gs.cam;
+      const gapW = 3*TILE;
+      if(gapLeft < W && gapLeft+gapW > 0){
+        const waterGrad = ctx.createLinearGradient(gapLeft,GROUND+8,gapLeft,H);
+        waterGrad.addColorStop(0,"#0080ff");
+        waterGrad.addColorStop(1,"#003080");
+        ctx.fillStyle=waterGrad;
+        ctx.fillRect(Math.max(0,gapLeft),GROUND+8,Math.min(gapW,W-gapLeft),H-GROUND-8);
+        // Waves
+        ctx.strokeStyle="rgba(100,200,255,0.5)";
+        ctx.lineWidth=2;
+        const t=Date.now()/800;
+        for(let ww=0;ww<gapW;ww+=10){
+          ctx.beginPath();
+          ctx.moveTo(gapLeft+ww,GROUND+12+Math.sin(t+ww*0.4)*3);
+          ctx.lineTo(gapLeft+ww+5,GROUND+12+Math.sin(t+ww*0.4+1)*3);
+          ctx.stroke();
+        }
+      }
+
+      // Platforms
+      gs.platforms.forEach(p=>drawTile(ctx,p.x,p.y,p.type));
+      // Flag
+      drawFlag(ctx,gs.flag);
+      // Coins
+      gs.coins.forEach(c=>drawCoin(ctx,c));
+      // Enemies
+      gs.enemies.forEach(e=>drawGoomba(ctx,e));
+      // Player
+      drawPlayer(ctx,gs.player);
+      // Particles
+      gs.particles = gs.particles.filter(p=>{
+        p.x+=p.vx; p.y+=p.vy; p.vy+=0.2; p.life--;
+        const a=p.life/30;
+        ctx.globalAlpha=a;
+        ctx.fillStyle=p.color;
+        ctx.beginPath();ctx.arc(p.x-gs.cam,p.y,p.r,0,Math.PI*2);ctx.fill();
+        ctx.globalAlpha=1;
+        return p.life>0;
+      });
+    };
+
+    const loop = ()=>{
+      if(!stateRef.current) return;
+      // Handle restart
+      if(restartRef.current){
+        restartRef.current = false;
+        const fresh = buildLevel();
+        Object.assign(gs, {
+          player:{x:TILE, y:GROUND-TILE*2, w:20, h:24, vx:0, vy:0, onGround:false, dead:false, facingRight:true, blinkTimer:0},
+          cam:0, score:0, coinCount:0, lives:3, invincible:0, ended:false, particles:[],
+          ...fresh,
+        });
+        setUiScore(0); setUiCoins(0); setUiLives(3); setPhase("playing");
+      }
+      update();
+      render();
+      rafRef.current=requestAnimationFrame(loop);
+    };
+    rafRef.current=requestAnimationFrame(loop);
+
+    const onKey = e=>{
+      keysRef.current[e.key]=e.type==="keydown";
+      if(["ArrowUp","ArrowDown"," "].includes(e.key)) e.preventDefault();
+    };
+    window.addEventListener("keydown",onKey);
+    window.addEventListener("keyup",onKey);
+    return()=>{
+      cancelAnimationFrame(rafRef.current);
+      window.removeEventListener("keydown",onKey);
+      window.removeEventListener("keyup",onKey);
+      stateRef.current=null;
+    };
+  },[]);
+
+  const setTouch = (key,val)=>{ touchRef.current[key]=val; };
+
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",zIndex:1000}}>
+      <div style={{background:"#0a1628",borderRadius:16,border:"2px solid #ffd700",maxWidth:400,width:"100%",margin:"0 12px",overflow:"hidden"}}>
+        {/* HUD */}
+        <div style={{background:"#1a0a40",padding:"8px 14px",display:"flex",justifyContent:"space-between",alignItems:"center",borderBottom:"1px solid #ffd70044"}}>
+          <span style={{color:"#ffd700",fontFamily:"monospace",fontWeight:700,fontSize:"0.85rem"}}>⭐ {uiScore}</span>
+          <span style={{color:"#FFD700",fontFamily:"monospace",fontWeight:700,fontSize:"0.9rem"}}>🪙 ×{uiCoins}</span>
+          <span style={{color:"#ff6b6b",fontFamily:"monospace",fontWeight:700,fontSize:"0.85rem"}}>❤️ ×{uiLives}</span>
+          <button onClick={onClose} style={{background:"transparent",border:"1px solid #555",color:"#aaa",borderRadius:6,padding:"2px 8px",cursor:"pointer",fontSize:"0.75rem"}}>✕</button>
+        </div>
+
+        {/* Canvas */}
+        <canvas ref={canvasRef} width={W} height={H} style={{display:"block",width:"100%",imageRendering:"pixelated"}}/>
+
+        {/* Touch controls */}
+        <div style={{background:"#0d0a20",padding:"10px 12px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+          <div style={{display:"flex",gap:6}}>
+            <button
+              onTouchStart={e=>{e.preventDefault();setTouch("left",true);}} onTouchEnd={()=>setTouch("left",false)}
+              onMouseDown={()=>setTouch("left",true)} onMouseUp={()=>setTouch("left",false)}
+              style={{width:46,height:46,background:"rgba(255,215,0,0.15)",border:"2px solid #ffd700",borderRadius:10,color:"#ffd700",fontSize:"1.3rem",cursor:"pointer",userSelect:"none"}}>◀</button>
+            <button
+              onTouchStart={e=>{e.preventDefault();setTouch("right",true);}} onTouchEnd={()=>setTouch("right",false)}
+              onMouseDown={()=>setTouch("right",true)} onMouseUp={()=>setTouch("right",false)}
+              style={{width:46,height:46,background:"rgba(255,215,0,0.15)",border:"2px solid #ffd700",borderRadius:10,color:"#ffd700",fontSize:"1.3rem",cursor:"pointer",userSelect:"none"}}>▶</button>
+          </div>
+          <div style={{textAlign:"center"}}>
+            <p style={{color:"#7ec8e3",fontSize:"0.6rem",margin:"0 0 2px",fontFamily:"monospace"}}>🪙 Recoge monedas • 👟 Pisa enemigos • 🚩 ¡Llega a la bandera!</p>
+          </div>
+          <button
+            onTouchStart={e=>{e.preventDefault();setTouch("jump",true);}} onTouchEnd={()=>setTouch("jump",false)}
+            onMouseDown={()=>setTouch("jump",true)} onMouseUp={()=>setTouch("jump",false)}
+            style={{width:56,height:56,background:"rgba(76,175,80,0.25)",border:"2px solid #4caf50",borderRadius:"50%",color:"#4caf50",fontSize:"1.6rem",cursor:"pointer",userSelect:"none",fontWeight:900}}>↑</button>
+        </div>
+      </div>
+
+      {/* Game Over / Win overlay */}
+      {phase !== "playing" && (
+        <div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.75)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:10}}>
+          <div style={{background:"#0a1628",border:`2px solid ${phase==="dead"?"#f44336":"#ffd700"}`,borderRadius:20,padding:"28px 32px",textAlign:"center",maxWidth:280,animation:"pop 0.4s ease"}}>
+            {phase==="dead" ? (
+              <>
+                <div style={{fontSize:"3rem",marginBottom:8}}>😵</div>
+                <h3 style={{color:"#f44336",margin:"0 0 8px"}}>¡Game Over!</h3>
+                <p style={{color:"#aaa",fontSize:"0.85rem",margin:"0 0 20px"}}>Tu lagartija se quedó sin vidas...</p>
+                <div style={{display:"flex",gap:10,justifyContent:"center"}}>
+                  <button onClick={onClose} style={{padding:"10px 18px",background:"#333",border:"none",borderRadius:12,color:"#fff",cursor:"pointer",fontFamily:"monospace"}}>Salir</button>
+                  <button onClick={()=>{ restartRef.current=true; setPhase("playing"); }} style={{padding:"10px 18px",background:"linear-gradient(90deg,#f44336,#ff6b6b)",border:"none",borderRadius:12,color:"#fff",cursor:"pointer",fontFamily:"monospace"}}>🔄 Reintentar</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{fontSize:"3rem",marginBottom:8}}>🎉</div>
+                <h3 style={{color:"#ffd700",margin:"0 0 4px"}}>¡Nivel completado!</h3>
+                <p style={{color:"#a8e6cf",fontSize:"0.9rem",margin:"0 0 16px"}}>¡Tu lagartija está feliz!</p>
+                <div style={{background:"rgba(255,215,0,0.1)",border:"1px solid #ffd700",borderRadius:12,padding:"12px 16px",marginBottom:16}}>
+                  <p style={{color:"#ffd700",fontWeight:900,fontSize:"1.2rem",margin:"0 0 4px"}}>+{phase.coins} 🪙</p>
+                  <p style={{color:"#a5d6a7",fontWeight:700,fontSize:"1rem",margin:0}}>+{phase.happiness} 😊 felicidad</p>
+                </div>
+                <button onClick={()=>onFinish(phase.coins, phase.happiness)} style={{padding:"12px 28px",background:"linear-gradient(90deg,#ffd700,#ffb300)",border:"none",borderRadius:50,color:"#1a0800",fontWeight:900,cursor:"pointer",fontSize:"1rem"}}>
+                  ¡Genial! ⭐
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── BUBBLE POP GAME ─────────────────────────────────────────────────────────
+// Tap falling water drops before they hit the floor. Your lizard reacts live.
+function BubblePopGame({ evoLevel, lizardName, onFinish, onClose }) {
+  const [drops, setDrops] = useState([]);
+  const [score, setScore] = useState(0);
+  const [missed, setMissed] = useState(0);
+  const [phase, setPhase] = useState("playing");
+  const [petMood, setPetMood] = useState("idle");
+  const [combo, setCombo] = useState(0);
+  const [popEffects, setPopEffects] = useState([]);
+  const [timeLeft, setTimeLeft] = useState(30);
+  const [level, setLevel] = useState(1); // speed level 1-10 shown to player
+  const idRef = useRef(0);
+  const timerRef = useRef(null);
+  const spawnRef = useRef(null);
+  const elapsedRef = useRef(0);  // seconds elapsed, used to compute speed
+  const phaseRef = useRef("playing");
+  const missedRef = useRef(0);
+  const MAX_MISS = 5;
+
+  // Keep phaseRef in sync
+  useEffect(() => { phaseRef.current = phase; }, [phase]);
+  useEffect(() => { missedRef.current = missed; }, [missed]);
+
+  // Master tick: every second, advance elapsed, update timer, recalculate speed level
+  useEffect(() => {
+    if (phase !== "playing") return;
+    timerRef.current = setInterval(() => {
+      elapsedRef.current += 1;
+      const elapsed = elapsedRef.current;
+      // Speed level 1→10 over 30 seconds
+      setLevel(Math.min(10, Math.ceil(elapsed / 3)));
+      setTimeLeft(t => {
+        if (t <= 1) { phaseRef.current = "won"; setPhase("won"); return 0; }
+        return t - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timerRef.current);
+  }, [phase]);
+
+  // Spawner: restarts whenever level changes so interval matches current speed
+  useEffect(() => {
+    if (phase !== "playing") return;
+    // spawnInterval: 1400ms at level1 → 380ms at level10
+    const spawnInterval = Math.round(1400 - (level - 1) * 114);
+    // fallDuration: 2600ms at level1 → 700ms at level10
+    const fallDuration = Math.round(2600 - (level - 1) * 211);
+
+    clearInterval(spawnRef.current);
+    spawnRef.current = setInterval(() => {
+      if (phaseRef.current !== "playing") return;
+      const types = level <= 3
+        ? ["💧","💧","💧","💧","💧","🌊"]
+        : level <= 6
+        ? ["💧","💧","💧","🌊","🌊","⭐","🪙"]
+        : ["💧","💧","🌊","🌊","⭐","⭐","🪙","💥"];
+      const type = types[Math.floor(Math.random() * types.length)];
+      idRef.current++;
+      const drop = {
+        id: idRef.current,
+        x: 5 + Math.random() * 82,
+        type,
+        size: type==="💥"?48:type==="🌊"?44:type==="⭐"?38:30,
+        fallDuration,
+      };
+      setDrops(d => [...d, drop]);
+
+      // Auto-miss after fall completes
+      setTimeout(() => {
+        if (phaseRef.current !== "playing") return;
+        setDrops(d => {
+          const still = d.find(x => x.id === drop.id);
+          if (still) {
+            missedRef.current += 1;
+            const nm = missedRef.current;
+            setMissed(nm);
+            setPetMood("sad");
+            setTimeout(() => setPetMood("idle"), 700);
+            if (nm >= MAX_MISS) { phaseRef.current = "lost"; setPhase("lost"); }
+          }
+          return d.filter(x => x.id !== drop.id);
+        });
+      }, fallDuration + 80);
+    }, spawnInterval);
+
+    return () => clearInterval(spawnRef.current);
+  }, [phase, level]);
+
+  const popDrop = (drop, e) => {
+    e.stopPropagation();
+    if (phaseRef.current !== "playing") return;
+    setDrops(d => d.filter(x => x.id !== drop.id));
+    // 💥 bomb: miss penalty
+    if (drop.type === "💥") {
+      missedRef.current += 1;
+      const nm = missedRef.current;
+      setMissed(nm);
+      setPetMood("sad");
+      if (nm >= MAX_MISS) { phaseRef.current = "lost"; setPhase("lost"); }
+      return;
+    }
+    const pts = drop.type==="🌊"?3:drop.type==="⭐"?5:drop.type==="🪙"?2:1;
+    setScore(s => s + pts);
+    setCombo(c => {
+      const nc = c + 1;
+      setPetMood(nc >= 5 ? "excited" : "happy");
+      setTimeout(() => setPetMood("idle"), 500);
+      return nc;
+    });
+    const fxId = Date.now() + Math.random();
+    setPopEffects(fx => [...fx, { id: fxId, x: drop.x, pts }]);
+    setTimeout(() => setPopEffects(fx => fx.filter(f => f.id !== fxId)), 700);
+  };
+
+  const restart = () => {
+    elapsedRef.current = 0;
+    missedRef.current = 0;
+    phaseRef.current = "playing";
+    setDrops([]); setScore(0); setMissed(0); setCombo(0);
+    setTimeLeft(30); setLevel(1); setPhase("playing"); setPetMood("idle");
+  };
+
+  const petColors = ["#e65100","#88d858","#ff8f00","#00897b","#5e35b1"];
+  const petColor = petColors[evoLevel] || "#88d858";
+  const moodFace = { idle:"😐", happy:"😄", sad:"😢", excited:"🤩" };
+  const moodMsg  = { idle:"Esperando...", happy:"¡Bien!", sad:"¡Ay!", excited:"¡COMBO!" };
+  const coins = Math.floor(score * 1.5);
+  const happiness = Math.min(25, Math.floor(score / 2));
+
+  // Speed bar color
+  const speedColor = level <= 3 ? "#4caf50" : level <= 6 ? "#ff9800" : level <= 8 ? "#f44336" : "#e040fb";
+
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,10,30,0.92)",zIndex:1000,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
+      <div style={{background:"linear-gradient(180deg,#0a1628,#0d2a1e)",borderRadius:20,border:"2px solid #00e5ff",width:"100%",maxWidth:400,margin:"0 12px",overflow:"hidden",display:"flex",flexDirection:"column"}}>
+        {/* HUD */}
+        <div style={{background:"rgba(0,0,0,0.4)",padding:"8px 14px",display:"flex",justifyContent:"space-between",alignItems:"center",borderBottom:"1px solid rgba(0,229,255,0.2)"}}>
+          <span style={{color:"#00e5ff",fontWeight:800,fontSize:"0.9rem"}}>💧 {score} pts</span>
+          <span style={{color: timeLeft<=10?"#f44336":"#ffd700",fontWeight:800,fontFamily:"monospace",fontSize:"1rem"}}>⏱ {timeLeft}s</span>
+          <span style={{color:"#ff6b6b",fontWeight:800,fontSize:"0.9rem"}}>{"❤️".repeat(MAX_MISS-missed)}{"🖤".repeat(missed)}</span>
+          <button onClick={onClose} style={{background:"transparent",border:"1px solid #555",color:"#aaa",borderRadius:6,padding:"2px 8px",cursor:"pointer",fontSize:"0.75rem"}}>✕</button>
+        </div>
+
+        {/* Speed bar */}
+        <div style={{background:"rgba(0,0,0,0.3)",padding:"4px 14px 6px",borderBottom:"1px solid rgba(255,255,255,0.06)"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:3}}>
+            <span style={{color:speedColor,fontSize:"0.7rem",fontWeight:700}}>⚡ Velocidad Nv.{level}</span>
+            <span style={{color:"#666",fontSize:"0.65rem"}}>{level<10?"acelera con el tiempo":"¡MÁXIMA!"}</span>
+          </div>
+          <div style={{height:5,background:"rgba(255,255,255,0.1)",borderRadius:50,overflow:"hidden"}}>
+            <div style={{height:"100%",width:`${level*10}%`,background:`linear-gradient(90deg,#4caf50,${speedColor})`,borderRadius:50,transition:"width 0.5s ease, background 0.5s ease"}}/>
+          </div>
+        </div>
+
+        {/* Pet reaction */}
+        <div style={{background:"rgba(0,0,0,0.2)",padding:"7px 14px",display:"flex",alignItems:"center",gap:10,borderBottom:"1px solid rgba(255,255,255,0.05)"}}>
+          <div style={{width:38,height:38,borderRadius:"50%",background:`radial-gradient(circle at 35% 35%,${petColor}bb,${petColor}44)`,border:`2px solid ${petColor}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:"1.2rem",animation:petMood==="excited"?"wiggle 0.3s infinite":"none",flexShrink:0}}>
+            {moodFace[petMood]}
+          </div>
+          <div>
+            <p style={{color:"#fff",fontWeight:700,margin:0,fontSize:"0.8rem"}}>{lizardName}</p>
+            <p style={{color:petMood==="sad"?"#ff6b6b":petMood==="excited"?"#ffd700":"#a8e6cf",margin:0,fontSize:"0.72rem"}}>{moodMsg[petMood]} {combo>=3?`🔥×${combo}`:""}</p>
+          </div>
+          {level >= 7 && <div style={{marginLeft:"auto",background:"rgba(228,64,251,0.2)",borderRadius:8,padding:"3px 8px",border:"1px solid #e040fb"}}>
+            <span style={{color:"#e040fb",fontSize:"0.7rem",fontWeight:700}}>¡FRENÉTICO!</span>
+          </div>}
+        </div>
+
+        {/* Game area */}
+        <div style={{position:"relative",height:300,overflow:"hidden",background:"linear-gradient(180deg,#051428 0%,#0a2a1a 100%)",cursor:"default"}}
+          onClick={() => setCombo(0)}>
+          <div style={{position:"absolute",bottom:0,left:0,right:0,height:4,background:"linear-gradient(90deg,transparent,#f44336,transparent)",opacity:0.7}}/>
+          <p style={{position:"absolute",bottom:6,left:0,right:0,textAlign:"center",color:"rgba(244,67,54,0.45)",fontSize:"0.62rem",margin:0}}>¡No dejes que caigan! {level>=7&&"⚡⚡"}</p>
+
+          {/* Dynamic @keyframes per drop using inline style tag */}
+          <style>{`@keyframes dropFall{from{top:-8%}to{top:108%}}`}</style>
+
+          {drops.map(drop => (
+            <div key={drop.id}
+              onClick={e => popDrop(drop, e)}
+              style={{
+                position:"absolute",
+                left:`${drop.x}%`,
+                top:"-8%",
+                fontSize:`${drop.size}px`,
+                cursor: drop.type==="💥"?"not-allowed":"pointer",
+                userSelect:"none",
+                animationName:"dropFall",
+                animationDuration:`${drop.fallDuration}ms`,
+                animationTimingFunction:"linear",
+                animationFillMode:"forwards",
+                filter:
+                  drop.type==="⭐"?"drop-shadow(0 0 8px gold)":
+                  drop.type==="🌊"?"drop-shadow(0 0 10px #00e5ff)":
+                  drop.type==="💥"?"drop-shadow(0 0 12px #f44336)":"none",
+                zIndex:2,
+              }}>
+              {drop.type}
+            </div>
+          ))}
+
+          {popEffects.map(fx => (
+            <div key={fx.id} style={{position:"absolute",left:`${fx.x}%`,top:"30%",color:"#ffd700",fontWeight:900,fontSize:"1.2rem",animation:"coinfly 0.7s ease forwards",pointerEvents:"none",zIndex:3}}>
+              +{fx.pts}
+            </div>
+          ))}
+
+          {drops.length===0 && phase==="playing" && (
+            <p style={{position:"absolute",top:"42%",left:0,right:0,textAlign:"center",color:"rgba(0,229,255,0.35)",fontSize:"0.8rem"}}>¡Toca las gotas! 💧</p>
+          )}
+        </div>
+
+        {/* Result overlay */}
+        {phase !== "playing" && (
+          <div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.82)",display:"flex",alignItems:"center",justifyContent:"center",borderRadius:20,zIndex:10}}>
+            <div style={{textAlign:"center",padding:28}}>
+              <div style={{fontSize:"3.5rem"}}>{phase==="won"?"🎉":"😵"}</div>
+              <h3 style={{color:phase==="won"?"#ffd700":"#f44336",margin:"8px 0 4px"}}>{phase==="won"?"¡Tiempo!":"¡Fallaste demasiado!"}</h3>
+              <p style={{color:"#a8e6cf",fontSize:"0.85rem",margin:"0 0 4px"}}>Puntos: {score} · Combo máx: {combo}</p>
+              <p style={{color:speedColor,fontSize:"0.78rem",margin:"0 0 16px"}}>Velocidad alcanzada: Nv.{level}</p>
+              {phase==="won" && (
+                <div style={{background:"rgba(255,215,0,0.1)",border:"1px solid #ffd700",borderRadius:12,padding:"12px 20px",marginBottom:16}}>
+                  <p style={{color:"#ffd700",fontWeight:900,fontSize:"1.2rem",margin:"0 0 4px"}}>+{coins} 🪙</p>
+                  <p style={{color:"#a5d6a7",fontWeight:700,fontSize:"1rem",margin:0}}>+{happiness} 😊</p>
+                </div>
+              )}
+              <div style={{display:"flex",gap:10,justifyContent:"center"}}>
+                <button onClick={onClose} style={{padding:"10px 18px",background:"#333",border:"none",borderRadius:12,color:"#fff",cursor:"pointer"}}>Salir</button>
+                {phase==="won" && <button onClick={()=>onFinish(coins,happiness)} style={{padding:"10px 22px",background:"linear-gradient(90deg,#ffd700,#ffb300)",border:"none",borderRadius:12,color:"#1a0800",fontWeight:900,cursor:"pointer"}}>¡Cobrar!</button>}
+                {phase==="lost" && <button onClick={restart} style={{padding:"10px 22px",background:"linear-gradient(90deg,#f44336,#ff6b6b)",border:"none",borderRadius:12,color:"#fff",fontWeight:900,cursor:"pointer"}}>🔄 Reintentar</button>}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── FEED GAME ────────────────────────────────────────────────────────────────
+// Drag-and-drop food items into the lizard's mouth. She reacts to each food.
+function FeedGame({ evoLevel, lizardName, owned, onFinish, onClose }) {
+  const [phase, setPhase] = useState("playing");
+  const [fed, setFed] = useState([]);
+  const [mood, setMood] = useState("neutral"); // neutral|happy|love|disgust|full
+  const [mouthOpen, setMouthOpen] = useState(false);
+  const [particles, setParticles] = useState([]);
+  const [dragging, setDragging] = useState(null);
+  const [dragPos, setDragPos] = useState({x:0,y:0});
+  const [feedbacks, setFeedbacks] = useState([]);
+  const lizardRef = useRef(null);
+  const MAX_FOOD = 6;
+
+  // All possible foods mapped by shop item id
+  const ALL_FOODS = [
+    {id:"apple",    emoji:"🍎",name:"Manzana",    pts:2,reaction:"happy",  msg:"¡Nam!"},
+    {id:"bug",      emoji:"🦗",name:"Insecto",    pts:4,reaction:"love",   msg:"¡Favorito!"},
+    {id:"flower",   emoji:"🌸",name:"Flor",       pts:2,reaction:"happy",  msg:"¡Rico!"},
+    {id:"watermelon",emoji:"🍉",name:"Sandía",   pts:3,reaction:"happy",  msg:"¡Jugoso!"},
+    {id:"mushroom", emoji:"🍄",name:"Hongo",      pts:3,reaction:"love",   msg:"¡Mágico!"},
+    {id:"honey",    emoji:"🍯",name:"Miel",       pts:2,reaction:"happy",  msg:"¡Dulce!"},
+    {id:"dragonfly",emoji:"🪲",name:"Libélula",  pts:5,reaction:"love",   msg:"¡Crujiente!"},
+    {id:"cactus_fruit",emoji:"🌵",name:"Tuna",   pts:1,reaction:"disgust",msg:"¡Ay, pinchos!"},
+    {id:"grapes",   emoji:"🍇",name:"Uvas",       pts:2,reaction:"happy",  msg:"¡Dulce!"},
+    {id:"strawberry",emoji:"🍓",name:"Fresa",    pts:2,reaction:"happy",  msg:"¡Fresquita!"},
+  ];
+
+  // Only show foods the user has bought
+  const ownedSet = new Set(owned || []);
+  const FOODS = ALL_FOODS.filter(f => ownedSet.has(f.id));
+  const noFood = FOODS.length === 0;
+  const totalPts = fed.reduce((a,f)=>a+f.pts,0);
+
+  const onTouchStartFood = (food, e) => {
+    e.preventDefault();
+    const t = e.touches[0];
+    setDragging(food);
+    setDragPos({x:t.clientX-20,y:t.clientY-20});
+  };
+  const onTouchMove = (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    const t = e.touches[0];
+    setDragPos({x:t.clientX-20,y:t.clientY-20});
+  };
+  const onTouchEnd = (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    const lizEl = lizardRef.current;
+    if (lizEl) {
+      const r = lizEl.getBoundingClientRect();
+      if (t.clientX>r.left && t.clientX<r.right && t.clientY>r.top && t.clientY<r.bottom) {
+        feedLizard(dragging);
+      }
+    }
+    setDragging(null);
+  };
+
+  const feedLizard = (food) => {
+    if (fed.length >= MAX_FOOD || phase !== "playing") return;
+    setFed(f => [...f, food]);
+    setMouth(food);
+    const fbId = Date.now();
+    setFeedbacks(fx => [...fx, {id:fbId, msg:food.msg, reaction:food.reaction}]);
+    setTimeout(()=>setFeedbacks(fx=>fx.filter(f=>f.id!==fbId)),1200);
+    // burst particles
+    setParticles(p=>[...p,...Array.from({length:8},(_,i)=>({id:Date.now()+i,angle:(i/8)*360,color:food.reaction==="love"?"#ff4081":food.reaction==="disgust"?"#8d6e63":"#ffd700"}))]);
+    setTimeout(()=>setParticles([]),800);
+    if (fed.length+1 >= MAX_FOOD) setTimeout(()=>setPhase("done"),500);
+  };
+
+  const setMouth = (food) => {
+    setMouthOpen(true);
+    setMood(food.reaction);
+    setTimeout(()=>{ setMouthOpen(false); setMood("neutral"); },900);
+  };
+
+  const moodEmoji = {neutral:"😐",happy:"😋",love:"🥰",disgust:"🤢",full:"🤤"};
+  const moodColor = {neutral:"#aaa",happy:"#4caf50",love:"#e91e63",disgust:"#795548",full:"#ff9800"};
+
+  const coins = Math.floor(totalPts * 2);
+  const happiness = Math.min(20, totalPts * 2);
+
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,10,30,0.92)",zIndex:1000,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}
+      onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+      <div style={{background:"linear-gradient(180deg,#0a1628,#1a0a2e)",borderRadius:20,border:"2px solid #e91e63",width:"100%",maxWidth:400,margin:"0 12px",overflow:"hidden"}}>
+        {/* Header */}
+        <div style={{background:"rgba(0,0,0,0.4)",padding:"10px 16px",display:"flex",justifyContent:"space-between",alignItems:"center",borderBottom:"1px solid rgba(233,30,99,0.3)"}}>
+          <span style={{color:"#e91e63",fontWeight:800,fontSize:"0.95rem"}}>🍽️ ¡A comer!</span>
+          <span style={{color:"#ffd700",fontWeight:800}}>{fed.length}/{MAX_FOOD} comidas</span>
+          <button onClick={onClose} style={{background:"transparent",border:"1px solid #555",color:"#aaa",borderRadius:6,padding:"2px 8px",cursor:"pointer",fontSize:"0.75rem"}}>✕</button>
+        </div>
+
+        {/* Lizard display */}
+        <div ref={lizardRef} style={{background:"linear-gradient(180deg,#1a0a2e,#0a1a10)",minHeight:180,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",position:"relative",padding:"12px 0",borderBottom:"1px solid rgba(255,255,255,0.06)"}}>
+          {/* Particles */}
+          {particles.map(p=>(
+            <div key={p.id} style={{position:"absolute",top:"50%",left:"50%",width:8,height:8,borderRadius:"50%",background:p.color,transform:`rotate(${p.angle}deg) translateX(40px)`,animation:"coinfly 0.8s ease forwards",pointerEvents:"none"}}/>
+          ))}
+          {/* Fed food trail */}
+          <div style={{position:"absolute",top:8,left:0,right:0,display:"flex",justifyContent:"center",gap:4,flexWrap:"wrap",padding:"0 12px"}}>
+            {fed.map((f,i)=><span key={i} style={{fontSize:"1.2rem",animation:"pop 0.3s ease"}}>{f.emoji}</span>)}
+          </div>
+          {/* Feedback bubbles */}
+          {feedbacks.map(fb=>(
+            <div key={fb.id} style={{position:"absolute",top:16,right:20,background: fb.reaction==="love"?"rgba(233,30,99,0.85)":fb.reaction==="disgust"?"rgba(121,85,72,0.85)":"rgba(76,175,80,0.85)",borderRadius:20,padding:"6px 14px",color:"#fff",fontWeight:900,fontSize:"0.9rem",animation:"pop 0.3s ease",zIndex:5}}>
+              {fb.msg}
+            </div>
+          ))}
+          {/* Pet SVG inline scaled */}
+          <div style={{transform:"scale(0.85)",transformOrigin:"center",marginTop:fed.length>0?20:0,animation:mouthOpen?"wiggle 0.3s ease":"none"}}>
+            <PetSprite level={evoLevel} anim={mouthOpen}/>
+          </div>
+          {/* Mood bubble */}
+          <div style={{background:"rgba(0,0,0,0.5)",borderRadius:20,padding:"5px 14px",marginTop:4,display:"flex",gap:6,alignItems:"center"}}>
+            <span style={{fontSize:"1.2rem"}}>{moodEmoji[mood]}</span>
+            <span style={{color:moodColor[mood],fontWeight:700,fontSize:"0.8rem"}}>{lizardName}</span>
+            {mouthOpen && <span style={{color:"#ffd700",fontWeight:800,fontSize:"0.75rem",animation:"pop 0.2s ease"}}>NOM NOM</span>}
+          </div>
+          {/* Drop zone hint */}
+          {!mouthOpen && fed.length < MAX_FOOD && (
+            <p style={{color:"rgba(255,255,255,0.3)",fontSize:"0.7rem",margin:"4px 0 0",textAlign:"center"}}>Arrastra comida aquí 👆</p>
+          )}
+        </div>
+
+        {/* Food grid */}
+        <div style={{padding:"14px 12px",background:"rgba(0,0,0,0.2)"}}>
+          {noFood ? (
+            <div style={{textAlign:"center",padding:"20px 12px"}}>
+              <div style={{fontSize:"2.5rem",marginBottom:8}}>🛒</div>
+              <p style={{color:"#ff9800",fontWeight:700,margin:"0 0 4px",fontSize:"0.9rem"}}>¡Sin comida disponible!</p>
+              <p style={{color:"#7ec8e3",fontSize:"0.75rem",margin:0}}>Compra alimentos en la 🏪 Tienda para poder alimentar a {lizardName}.</p>
+            </div>
+          ) : (
+            <>
+              <p style={{color:"#a8e6cf",fontSize:"0.75rem",margin:"0 0 10px",textAlign:"center"}}>Toca o arrastra hacia {lizardName}</p>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}}>
+                {FOODS.map(food=>(
+                  <div key={food.id}
+                    onTouchStart={e=>onTouchStartFood(food,e)}
+                    onClick={()=>feedLizard(food)}
+                    style={{background:"rgba(255,255,255,0.06)",borderRadius:12,padding:"10px 4px",textAlign:"center",border:"1px solid rgba(255,255,255,0.1)",cursor:"pointer",userSelect:"none"}}>
+                    <div style={{fontSize:"1.8rem"}}>{food.emoji}</div>
+                    <div style={{color:"#fff",fontSize:"0.65rem",marginTop:2}}>{food.name}</div>
+                    <div style={{color:"#ffd700",fontSize:"0.6rem"}}>+{food.pts}pt</div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Done overlay */}
+        {phase==="done" && (
+          <div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.8)",display:"flex",alignItems:"center",justifyContent:"center",borderRadius:20,zIndex:10}}>
+            <div style={{textAlign:"center",padding:28}}>
+              <div style={{fontSize:"3rem"}}>🍽️🥰</div>
+              <h3 style={{color:"#e91e63",margin:"8px 0 4px"}}>¡{lizardName} está satisfecha!</h3>
+              <div style={{background:"rgba(233,30,99,0.1)",border:"1px solid #e91e63",borderRadius:12,padding:"12px 20px",marginBottom:16,marginTop:10}}>
+                <p style={{color:"#ffd700",fontWeight:900,fontSize:"1.2rem",margin:"0 0 4px"}}>+{coins} 🪙</p>
+                <p style={{color:"#a5d6a7",fontWeight:700,fontSize:"1rem",margin:0}}>+{happiness} 😊</p>
+              </div>
+              <div style={{display:"flex",gap:10,justifyContent:"center"}}>
+                <button onClick={onClose} style={{padding:"10px 18px",background:"#333",border:"none",borderRadius:12,color:"#fff",cursor:"pointer"}}>Salir</button>
+                <button onClick={()=>onFinish(coins,happiness)} style={{padding:"10px 22px",background:"linear-gradient(90deg,#e91e63,#ff4081)",border:"none",borderRadius:12,color:"#fff",fontWeight:900,cursor:"pointer"}}>¡Cobrar!</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Drag ghost */}
+      {dragging && (
+        <div style={{position:"fixed",left:dragPos.x,top:dragPos.y,fontSize:"2.2rem",pointerEvents:"none",zIndex:9999,filter:"drop-shadow(0 4px 8px rgba(0,0,0,0.5))"}}>
+          {dragging.emoji}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── BATH GAME ────────────────────────────────────────────────────────────────
+// Scrub-wash your lizard with soap bubbles. Dirt meter goes down, happiness up.
+function BathGame({ evoLevel, lizardName, onFinish, onClose }) {
+  const [dirt, setDirt] = useState(100);
+  const [phase, setPhase] = useState("playing"); // playing | done
+  const [bubbles, setBubbles] = useState([]);
+  const [mood, setMood] = useState("dirty"); // dirty|ticklish|happy|clean
+  const [scrubbing, setScrubbing] = useState(false);
+  const [sparkles, setSparkles] = useState([]);
+  const [scrubPos, setScrubPos] = useState({x:50,y:50});
+  const [totalScrubs, setTotalScrubs] = useState(0);
+  const containerRef = useRef(null);
+  const scrubInterval = useRef(null);
+
+  const petColors = ["#e65100","#88d858","#ff8f00","#00897b","#5e35b1"];
+  const petColor = petColors[evoLevel] || "#88d858";
+
+  const startScrub = (clientX, clientY) => {
+    setScrubbing(true);
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = ((clientX - rect.left) / rect.width) * 100;
+    const y = ((clientY - rect.top) / rect.height) * 100;
+    setScrubPos({x,y});
+    // spawn bubbles
+    setBubbles(b=>[...b,...Array.from({length:5},(_,i)=>({
+      id:Date.now()+i,
+      x: x + (Math.random()-0.5)*20,
+      y: y + (Math.random()-0.5)*20,
+    }))]);
+    // Clean dirt
+    setDirt(d => {
+      const nd = Math.max(0, d - 4);
+      if (nd <= 0) { setPhase("done"); setMood("clean"); }
+      else if (nd < 30) setMood("happy");
+      else setMood("ticklish");
+      return nd;
+    });
+    setTotalScrubs(s => s+1);
+    // sparkle at position
+    setSparkles(sp=>[...sp,{id:Date.now(),x,y}]);
+    setTimeout(()=>setSparkles(sp=>sp.slice(-6)),400);
+    setTimeout(()=>setBubbles(b=>b.slice(-25)),600);
+  };
+
+  const onMouseMove = (e) => { if (scrubbing) startScrub(e.clientX, e.clientY); };
+  const onTouchMove = (e) => { e.preventDefault(); startScrub(e.touches[0].clientX, e.touches[0].clientY); };
+
+  const dirtColor = `rgba(101,67,33,${dirt/120})`;
+  const moodMsg = {dirty:"¡Estoy sucia! 🤢",ticklish:"¡Je je, cosquillas! 😄",happy:"¡Casi lista! 😊",clean:"✨ ¡Radiante! ✨"};
+  const moodFace = {dirty:"😩",ticklish:"😆",happy:"😊",clean:"🤩"};
+
+  const coins = Math.max(0, Math.floor((100-dirt)/100 * 20));
+  const happiness = Math.max(0, Math.floor((100-dirt)/100 * 18));
+
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,10,40,0.92)",zIndex:1000,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
+      <div style={{background:"linear-gradient(180deg,#0a1a30,#001a2e)",borderRadius:20,border:"2px solid #29b6f6",width:"100%",maxWidth:400,margin:"0 12px",overflow:"hidden"}}>
+        {/* Header */}
+        <div style={{background:"rgba(0,0,0,0.4)",padding:"10px 16px",display:"flex",justifyContent:"space-between",alignItems:"center",borderBottom:"1px solid rgba(41,182,246,0.3)"}}>
+          <span style={{color:"#29b6f6",fontWeight:800,fontSize:"0.95rem"}}>🛁 ¡Hora del baño!</span>
+          <span style={{color:"#fff",fontSize:"0.8rem"}}>Limpieza: <strong style={{color: dirt<30?"#4caf50":dirt<60?"#ffb300":"#f44336"}}>{Math.round(100-dirt)}%</strong></span>
+          <button onClick={onClose} style={{background:"transparent",border:"1px solid #555",color:"#aaa",borderRadius:6,padding:"2px 8px",cursor:"pointer",fontSize:"0.75rem"}}>✕</button>
+        </div>
+
+        {/* Dirt bar */}
+        <div style={{height:6,background:"rgba(0,0,0,0.4)"}}>
+          <div style={{height:"100%",width:`${100-dirt}%`,background:"linear-gradient(90deg,#29b6f6,#00e5ff)",transition:"width 0.2s ease",borderRadius:"0 4px 4px 0"}}/>
+        </div>
+
+        {/* Bath area */}
+        <div ref={containerRef}
+          style={{position:"relative",height:300,background:`radial-gradient(ellipse at 50% 80%, #0d47a1 0%, #01579b 40%, #002171 100%)`,overflow:"hidden",cursor:"crosshair",userSelect:"none"}}
+          onMouseDown={e=>startScrub(e.clientX,e.clientY)}
+          onMouseMove={onMouseMove}
+          onMouseUp={()=>setScrubbing(false)}
+          onTouchStart={e=>{e.preventDefault();startScrub(e.touches[0].clientX,e.touches[0].clientY);}}
+          onTouchMove={onTouchMove}
+          onTouchEnd={()=>setScrubbing(false)}>
+
+          {/* Water ripples */}
+          <div style={{position:"absolute",bottom:0,left:0,right:0,height:60,background:"rgba(41,182,246,0.2)",borderRadius:"60% 60% 0 0",animation:"float 2s ease-in-out infinite"}}/>
+          <div style={{position:"absolute",bottom:0,left:"10%",right:"10%",height:40,background:"rgba(0,229,255,0.15)",borderRadius:"60% 60% 0 0",animation:"float 2.4s ease-in-out infinite reverse"}}/>
+
+          {/* Dirt overlay */}
+          <div style={{position:"absolute",inset:0,background:dirtColor,pointerEvents:"none",transition:"background 0.3s",borderRadius:"inherit"}}/>
+
+          {/* Pet */}
+          <div style={{position:"absolute",top:"50%",left:"50%",transform:"translate(-50%,-55%)",pointerEvents:"none"}}>
+            <div style={{transform:"scale(0.8)",transformOrigin:"center",filter:`sepia(${dirt/200}) saturate(${1-dirt/200})`}}>
+              <PetSprite level={evoLevel} anim={scrubbing}/>
+            </div>
+          </div>
+
+          {/* Bubbles */}
+          {bubbles.map(b=>(
+            <div key={b.id} style={{position:"absolute",left:`${b.x}%`,top:`${b.y}%`,width:14+Math.random()*16,height:14+Math.random()*16,borderRadius:"50%",border:"2px solid rgba(255,255,255,0.7)",background:"rgba(255,255,255,0.15)",animation:"coinfly 0.8s ease forwards",pointerEvents:"none"}}/>
+          ))}
+          {/* Sparkles */}
+          {sparkles.map(s=>(
+            <div key={s.id} style={{position:"absolute",left:`${s.x}%`,top:`${s.y}%`,fontSize:"1rem",animation:"pop 0.4s ease forwards",pointerEvents:"none"}}>✨</div>
+          ))}
+          {/* Scrub sponge visual */}
+          {scrubbing && (
+            <div style={{position:"absolute",left:`${scrubPos.x}%`,top:`${scrubPos.y}%`,transform:"translate(-50%,-50%)",fontSize:"1.8rem",pointerEvents:"none",animation:"wiggle 0.2s infinite"}}>🧽</div>
+          )}
+
+          {/* Mood bubble */}
+          <div style={{position:"absolute",bottom:16,left:0,right:0,textAlign:"center"}}>
+            <div style={{display:"inline-block",background:"rgba(0,0,0,0.6)",borderRadius:20,padding:"6px 16px"}}>
+              <span style={{fontSize:"1.1rem"}}>{moodFace[mood]} </span>
+              <span style={{color:"#e3f2fd",fontWeight:700,fontSize:"0.8rem"}}>{moodMsg[mood]}</span>
+            </div>
+          </div>
+        </div>
+
+        <div style={{background:"rgba(0,0,0,0.3)",padding:"10px 16px",borderTop:"1px solid rgba(41,182,246,0.2)"}}>
+          <p style={{color:"#7ec8e3",fontSize:"0.75rem",margin:0,textAlign:"center"}}>
+            {dirt>0?"🧽 Frota a "+lizardName+" para limpiarla":"🌟 ¡"+lizardName+" está reluciente!"}
+          </p>
+        </div>
+
+        {/* Done overlay */}
+        {phase==="done" && (
+          <div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.82)",display:"flex",alignItems:"center",justifyContent:"center",borderRadius:20,zIndex:10}}>
+            <div style={{textAlign:"center",padding:28}}>
+              <div style={{fontSize:"3rem",animation:"wiggle 0.6s infinite"}}>✨🦎✨</div>
+              <h3 style={{color:"#29b6f6",margin:"8px 0 4px"}}>¡{lizardName} está impecable!</h3>
+              <div style={{background:"rgba(41,182,246,0.1)",border:"1px solid #29b6f6",borderRadius:12,padding:"12px 20px",marginBottom:16,marginTop:10}}>
+                <p style={{color:"#ffd700",fontWeight:900,fontSize:"1.2rem",margin:"0 0 4px"}}>+{coins} 🪙</p>
+                <p style={{color:"#a5d6a7",fontWeight:700,fontSize:"1rem",margin:0}}>+{happiness} 😊</p>
+              </div>
+              <div style={{display:"flex",gap:10,justifyContent:"center"}}>
+                <button onClick={onClose} style={{padding:"10px 18px",background:"#333",border:"none",borderRadius:12,color:"#fff",cursor:"pointer"}}>Salir</button>
+                <button onClick={()=>onFinish(coins,happiness)} style={{padding:"10px 22px",background:"linear-gradient(90deg,#29b6f6,#00e5ff)",border:"none",borderRadius:12,color:"#0a1628",fontWeight:900,cursor:"pointer"}}>¡Cobrar!</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── CUDDLE GAME ──────────────────────────────────────────────────────────────
+// Tap/pet your lizard as fast as possible in 15 seconds. Pure affection mini-game.
+function CuddleGame({ evoLevel, lizardName, onFinish, onClose }) {
+  const [pats, setPats] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(15);
+  const [phase, setPhase] = useState("ready"); // ready|playing|done
+  const [hearts, setHearts] = useState([]);
+  const [shake, setShake] = useState(false);
+  const [mood, setMood] = useState("sleepy"); // sleepy|happy|loved|ecstatic
+  const timerRef = useRef(null);
+  const heartId = useRef(0);
+
+  const petColors = ["#e65100","#88d858","#ff8f00","#00897b","#5e35b1"];
+  const petColor = petColors[evoLevel] || "#88d858";
+
+  useEffect(() => {
+    if (phase !== "playing") return;
+    timerRef.current = setInterval(() => {
+      setTimeLeft(t => {
+        if (t <= 1) { clearInterval(timerRef.current); setPhase("done"); return 0; }
+        return t - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timerRef.current);
+  }, [phase]);
+
+  const pat = () => {
+    if (phase === "ready") setPhase("playing");
+    if (phase !== "playing") return;
+    setPats(p => {
+      const np = p + 1;
+      setMood(np < 5 ? "happy" : np < 15 ? "loved" : "ecstatic");
+      return np;
+    });
+    setShake(true);
+    setTimeout(() => setShake(false), 200);
+    heartId.current++;
+    const id = heartId.current;
+    const hx = 30 + Math.random() * 40;
+    setHearts(h => [...h, {id, x:hx, emoji: pats%7===0?"💖":pats%4===0?"💕":"❤️"}]);
+    setTimeout(()=>setHearts(h=>h.filter(x=>x.id!==id)), 1000);
+  };
+
+  const moodMsg = {sleepy:"Zzz... toca para despertar",happy:"¡Ay qué rico!",loved:"¡Me encanta!",ecstatic:"¡¡AAAAAH SÍ!!"};
+  const moodEmoji = {sleepy:"😴",happy:"😊",loved:"🥰",ecstatic:"🤩"};
+  const target = 30;
+  const pct = Math.min(100, Math.round(pats/target*100));
+  const coins = Math.min(25, Math.floor(pats * 0.8));
+  const happiness = Math.min(20, Math.floor(pats * 0.6));
+
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(10,0,30,0.92)",zIndex:1000,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
+      <div style={{background:"linear-gradient(180deg,#1a0a30,#0a1020)",borderRadius:20,border:"2px solid #e91e63",width:"100%",maxWidth:400,margin:"0 12px",overflow:"hidden"}}>
+        {/* Header */}
+        <div style={{background:"rgba(0,0,0,0.4)",padding:"10px 16px",display:"flex",justifyContent:"space-between",alignItems:"center",borderBottom:"1px solid rgba(233,30,99,0.3)"}}>
+          <span style={{color:"#e91e63",fontWeight:800,fontSize:"0.95rem"}}>💖 ¡Mima a {lizardName}!</span>
+          <span style={{color: timeLeft<=5?"#f44336":"#ffd700",fontFamily:"monospace",fontWeight:800}}>{phase==="ready"?"¡Toca!":timeLeft+"s"}</span>
+          <button onClick={onClose} style={{background:"transparent",border:"1px solid #555",color:"#aaa",borderRadius:6,padding:"2px 8px",cursor:"pointer",fontSize:"0.75rem"}}>✕</button>
+        </div>
+
+        {/* Pet area — the tap target */}
+        <div onClick={pat} style={{position:"relative",height:300,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",cursor:"pointer",background:"radial-gradient(ellipse at 50% 60%,#2d0050,#100028)",userSelect:"none",overflow:"hidden"}}>
+          {/* Floating hearts */}
+          {hearts.map(h=>(
+            <div key={h.id} style={{position:"absolute",left:`${h.x}%`,bottom:"35%",fontSize:"1.6rem",animation:"coinfly 1s ease forwards",pointerEvents:"none"}}>{h.emoji}</div>
+          ))}
+          {/* Affection bar */}
+          <div style={{position:"absolute",top:14,left:16,right:16,height:8,background:"rgba(0,0,0,0.4)",borderRadius:50,overflow:"hidden"}}>
+            <div style={{height:"100%",width:`${pct}%`,background:`linear-gradient(90deg,#e91e63,#ff4081,#ff80ab)`,borderRadius:50,transition:"width 0.2s ease",boxShadow:"0 0 8px rgba(233,30,99,0.6)"}}/>
+          </div>
+          <p style={{position:"absolute",top:26,right:16,color:"#ff80ab",fontSize:"0.7rem",margin:0}}>{pats}/{target} caricias</p>
+
+          {/* Pet with shake */}
+          <div style={{transform:shake?"scale(1.08)":"scale(1.0)",transition:"transform 0.1s",filter: mood==="ecstatic"?"drop-shadow(0 0 16px #ff4081)":mood==="loved"?"drop-shadow(0 0 10px #e91e63)":"none"}}>
+            <PetSprite level={evoLevel} anim={shake}/>
+          </div>
+
+          {/* Mood display */}
+          <div style={{marginTop:8,background:"rgba(0,0,0,0.5)",borderRadius:20,padding:"5px 16px",display:"flex",gap:6,alignItems:"center"}}>
+            <span style={{fontSize:"1.1rem"}}>{moodEmoji[mood]}</span>
+            <span style={{color:"#ffb3c6",fontWeight:700,fontSize:"0.8rem"}}>{moodMsg[mood]}</span>
+          </div>
+
+          {/* Ripple on tap */}
+          {shake && <div style={{position:"absolute",top:"40%",left:"45%",width:60,height:60,borderRadius:"50%",border:"3px solid rgba(233,30,99,0.5)",animation:"pulse 0.3s ease forwards",pointerEvents:"none"}}/>}
+
+          {/* Ready prompt */}
+          {phase==="ready" && (
+            <div style={{position:"absolute",bottom:16,left:0,right:0,textAlign:"center"}}>
+              <p style={{color:"rgba(255,255,255,0.5)",fontSize:"0.75rem",margin:0,animation:"float 1.5s ease-in-out infinite"}}>👆 Toca a {lizardName} para empezar</p>
+            </div>
+          )}
+        </div>
+
+        <div style={{background:"rgba(0,0,0,0.3)",padding:"10px",borderTop:"1px solid rgba(233,30,99,0.2)",textAlign:"center"}}>
+          <p style={{color:"#ff80ab",fontSize:"0.75rem",margin:0}}>¡Toca lo más rápido que puedas! 💕 {pats > 0 && `${pats} caricias`}</p>
+        </div>
+
+        {/* Done overlay */}
+        {phase==="done" && (
+          <div style={{position:"absolute",inset:0,background:"rgba(0,0,0,0.82)",display:"flex",alignItems:"center",justifyContent:"center",borderRadius:20,zIndex:10}}>
+            <div style={{textAlign:"center",padding:28}}>
+              <div style={{fontSize:"3rem"}}>{pats>=target?"💖🥰💖":"💕"}</div>
+              <h3 style={{color:"#e91e63",margin:"8px 0 4px"}}>{pats>=target?`¡${lizardName} te ama!`:`¡Buen intento!`}</h3>
+              <p style={{color:"#aaa",fontSize:"0.85rem",margin:"0 0 12px"}}>{pats} caricias en 15 segundos</p>
+              <div style={{background:"rgba(233,30,99,0.1)",border:"1px solid #e91e63",borderRadius:12,padding:"12px 20px",marginBottom:16}}>
+                <p style={{color:"#ffd700",fontWeight:900,fontSize:"1.2rem",margin:"0 0 4px"}}>+{coins} 🪙</p>
+                <p style={{color:"#a5d6a7",fontWeight:700,fontSize:"1rem",margin:0}}>+{happiness} 😊</p>
+              </div>
+              <div style={{display:"flex",gap:10,justifyContent:"center"}}>
+                <button onClick={onClose} style={{padding:"10px 18px",background:"#333",border:"none",borderRadius:12,color:"#fff",cursor:"pointer"}}>Salir</button>
+                <button onClick={()=>onFinish(coins,happiness)} style={{padding:"10px 22px",background:"linear-gradient(90deg,#e91e63,#ff4081)",border:"none",borderRadius:12,color:"#fff",fontWeight:900,cursor:"pointer"}}>¡Cobrar!</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── MAIN APP ─────────────────────────────────────────────────────────────────
+const DEFAULT_STATE = {
+  screen: "splash",
+  coins: 0,
+  streak: 0,
+  lastActiveDate: null,
+  evoLevel: 0,
+  happiness: 50,
+  owned: [],
+  equipped: { clothes: null, nestItems: [] },
+  completedMissions: {},
+  streakShields: 0,
+  firstLaunch: true,
+  lizardName: "Gotera",
+  isDead: false,
+};
+
+function Ganrro() {
+  const [state, setState] = useState(DEFAULT_STATE);
+  const [activeTab, setActiveTab] = useState("home");
+  const [missionModal, setMissionModal] = useState(null);
+  const [confirmModal, setConfirmModal] = useState(null);
+  const [timerActive, setTimerActive] = useState(false);
+  const [timerLeft, setTimerLeft] = useState(0);
+  const [shopCategory, setShopCategory] = useState("evolution");
+  const [notification, setNotification] = useState(null);
+  const [showSnake, setShowSnake] = useState(false);
+  const [showMario, setShowMario] = useState(false);
+  const [showBubble, setShowBubble] = useState(false);
+  const [showFeed, setShowFeed] = useState(false);
+  const [showBath, setShowBath] = useState(false);
+  const [showCuddle, setShowCuddle] = useState(false);
+  const [reward, setReward] = useState(null);
+  const [petAnim, setPetAnim] = useState(false);
+  const [nameInput, setNameInput] = useState("Gotera");
+  const [timerOverflow, setTimerOverflow] = useState(0); // seconds over the limit
+  const [timerFinished, setTimerFinished] = useState(false); // countdown hit 0
+  const timerRef = useRef(null);
+
+  // Load from storage (Firebase first, then localStorage fallback)
+  useEffect(() => {
+    const applyState = (saved) => {
+      if (!saved) return;
+      const today = new Date().toDateString();
+      if (saved.lastActiveDate && saved.lastActiveDate !== today) {
+        const diff = Math.floor((new Date() - new Date(saved.lastActiveDate)) / 86400000);
+        if (diff > 1) {
+          if (saved.streakShields > 0) { saved.streakShields -= 1; }
+          else { saved.isDead = true; }
+        }
+      }
+      setState({ ...DEFAULT_STATE, ...saved, screen: saved.firstLaunch ? "splash" : (saved.isDead ? "death" : "main") });
+    };
+
+    const loadLocal = () => {
+      try {
+        const stored = localStorage.getItem("ganrro_state");
+        if (stored) applyState(JSON.parse(stored));
+      } catch (e) {}
+    };
+
+    if (window.__firebaseReady === false) {
+      loadLocal();
+    } else {
+      // Wait for Firebase auth + Firestore load
+      const onLoaded = (e) => {
+        const fbState = e.detail;
+        if (fbState) {
+          // Firebase data takes priority
+          applyState(fbState);
+        } else {
+          loadLocal(); // Fallback to localStorage
+        }
+        window.removeEventListener("firebaseLoaded", onLoaded);
+      };
+      window.addEventListener("firebaseLoaded", onLoaded);
+      // Timeout fallback in case Firebase never fires
+      setTimeout(() => { loadLocal(); window.removeEventListener("firebaseLoaded", onLoaded); }, 5000);
+    }
+  }, []);
+
+  const save = useCallback(async (newState) => {
+    try {
+      localStorage.setItem("ganrro_state", JSON.stringify(newState));
+      // Also save to Firebase if available
+      if (typeof window.saveToFirebase === "function") {
+        window.saveToFirebase(newState);
+      }
+    } catch (e) {}
+  }, []);
+
+  const update = useCallback((changes) => {
+    setState(prev => {
+      const next = { ...prev, ...changes };
+      save(next);
+      return next;
+    });
+  }, [save]);
+
+  const showNotif = (msg, type = "success") => {
+    setNotification({ msg, type });
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  // Daily missions reset
+  const getTodayMissions = () => {
+    const today = new Date().toDateString();
+    return state.completedMissions[today] || [];
+  };
+
+  const isMissionDone = (id) => getTodayMissions().includes(id);
+
+  const startMission = (mission) => {
+    setMissionModal(mission);
+    if (mission.type === "timer") {
+      setTimerLeft(mission.duration);
+    }
+  };
+
+  const timerFinishedRef = useRef(false);
+
+  const startTimer = () => {
+    setTimerActive(true);
+    setTimerFinished(false);
+    timerFinishedRef.current = false;
+    setTimerOverflow(0);
+    timerRef.current = setInterval(() => {
+      if (!timerFinishedRef.current) {
+        setTimerLeft(prev => {
+          if (prev <= 1) {
+            timerFinishedRef.current = true;
+            setTimerFinished(true);
+            return 0;
+          }
+          return prev - 1;
+        });
+      } else {
+        setTimerOverflow(ov => ov + 1);
+      }
+    }, 1000);
+  };
+
+  // Called when user taps "¡Listo!" — can be before or after 5min
+  const finishShowerEarly = () => {
+    clearInterval(timerRef.current);
+    setTimerActive(false);
+    const mission = missionModal;
+    const secondsUsed = mission.duration - timerLeft;
+    const isOver = timerFinishedRef.current;
+    const overflowSecs = timerOverflow;
+    timerFinishedRef.current = false;
+    setMissionModal(null);
+    setTimerFinished(false);
+    setTimerOverflow(0);
+    setTimerLeft(0);
+
+    const today = new Date().toDateString();
+    const done = getTodayMissions();
+    if (done.includes(mission.id)) return;
+
+    const newCompleted = { ...state.completedMissions, [today]: [...done, mission.id] };
+    const newStreak = state.lastActiveDate === today ? state.streak : state.streak + 1;
+
+    if (isOver && overflowSecs > 0) {
+      // PENALTY: subtract happiness based on how much over they went
+      const penaltyHappiness = Math.min(30, Math.floor(overflowSecs / 15) * 5 + 5);
+      const newHappiness = Math.max(0, state.happiness - penaltyHappiness);
+      const newCoins = state.coins + mission.reward; // still get base reward
+      update({ completedMissions: newCompleted, coins: newCoins, happiness: newHappiness, streak: newStreak, lastActiveDate: today });
+      setReward({ amount: mission.reward, mission: mission.title, penalty: penaltyHappiness, type: "penalty" });
+    } else {
+      // BONUS: extra coins for finishing early, proportional to time saved
+      const secondsSaved = timerLeft;
+      const bonusCoins = secondsSaved >= 120 ? 20 : secondsSaved >= 60 ? 12 : secondsSaved >= 30 ? 6 : 0;
+      const totalCoins = mission.reward + bonusCoins;
+      const newHappiness = Math.min(100, state.happiness + (bonusCoins > 0 ? 10 : 5));
+      update({ completedMissions: newCompleted, coins: state.coins + totalCoins, happiness: newHappiness, streak: newStreak, lastActiveDate: today });
+      setReward({ amount: totalCoins, bonus: bonusCoins, mission: mission.title, secondsSaved, type: "bonus" });
+    }
+    setTimeout(() => setReward(null), 4000);
+    setPetAnim(true);
+    setTimeout(() => setPetAnim(false), 1000);
+  };
+
+  const completeMission = (mission) => {
+    setConfirmModal(null);
+    setMissionModal(null);
+    const today = new Date().toDateString();
+    const done = getTodayMissions();
+    if (done.includes(mission.id)) return;
+    const newCompleted = { ...state.completedMissions, [today]: [...done, mission.id] };
+    const newCoins = state.coins + mission.reward;
+    const newHappiness = Math.min(100, state.happiness + 5);
+    const newStreak = state.lastActiveDate === today ? state.streak : state.streak + 1;
+    update({ completedMissions: newCompleted, coins: newCoins, happiness: newHappiness, streak: newStreak, lastActiveDate: today });
+    setReward({ amount: mission.reward, mission: mission.title, type: "normal" });
+    setTimeout(() => setReward(null), 3000);
+    setPetAnim(true);
+    setTimeout(() => setPetAnim(false), 1000);
+  };
+
+  const buyItem = (item) => {
+    if (state.coins < item.price) { showNotif("¡No tienes suficientes monedas! 💰", "error"); return; }
+    if (state.owned.includes(item.id)) { showNotif("¡Ya tienes este artículo!", "error"); return; }
+    if (item.category === "evolution") {
+      if (item.evoLevel !== state.evoLevel + 1) { showNotif("Debes seguir el orden de evolución", "error"); return; }
+      update({ coins: state.coins - item.price, owned: [...state.owned, item.id], evoLevel: item.evoLevel, happiness: Math.min(100, state.happiness + 20) });
+    } else if (item.category === "food") {
+      update({ coins: state.coins - item.price, happiness: Math.min(100, state.happiness + (item.happiness || 10)) });
+    } else {
+      update({ coins: state.coins - item.price, owned: [...state.owned, item.id] });
+    }
+    showNotif(`¡Compraste ${item.name}! 🎉`);
+    setPetAnim(true);
+    setTimeout(() => setPetAnim(false), 1000);
+  };
+
+  const resetGame = () => {
+    const fresh = { ...DEFAULT_STATE, screen: "main", firstLaunch: false };
+    setState(fresh);
+    save(fresh);
+  };
+
+  const sprite = EVO_SPRITES[state.evoLevel];
+
+  // ── SCREENS ──────────────────────────────────────────────────────────────────
+
+  if (state.screen === "splash") {
+    return (
+      <div style={{minHeight:"100vh",fontFamily:"'Trebuchet MS',sans-serif",position:"relative",overflow:"hidden",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"flex-end"}}>
+
+        <style>{`
+          @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+          @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+          @keyframes pop{0%{transform:scale(0);opacity:0}60%{transform:scale(1.2)}100%{transform:scale(1);opacity:1}}
+          @keyframes shimmer{0%,100%{opacity:0.6}50%{opacity:1}}
+          @keyframes heatwave{0%,100%{transform:scaleX(1) translateY(0)}50%{transform:scaleX(1.04) translateY(-3px)}}
+          @keyframes twinkle{0%,100%{opacity:0.2;transform:scale(0.8)}50%{opacity:1;transform:scale(1.2)}}
+          @keyframes sun-glow{0%,100%{filter:drop-shadow(0 0 18px #ffb30088)}50%{filter:drop-shadow(0 0 38px #ffb300cc)}}
+          @keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
+          @keyframes drop-shine{0%,100%{opacity:0.5}50%{opacity:1}}
+        `}</style>
+
+        {/* ── SKY GRADIENT ── */}
+        <div style={{position:"absolute",inset:0,background:"linear-gradient(180deg, #1a0a00 0%, #7a3000 18%, #e8700a 38%, #f5a623 55%, #ffd580 68%, #e8c07a 78%, #c8934a 100%)",zIndex:0}}/>
+
+        {/* ── STARS (top sky) ── */}
+        {[...Array(18)].map((_,i)=>(
+          <div key={i} style={{position:"absolute",top:`${2+Math.random()*22}%`,left:`${(i*53+7)%100}%`,width:i%3===0?3:2,height:i%3===0?3:2,background:"#fff",borderRadius:"50%",zIndex:1,animation:`twinkle ${1.5+i*0.2}s ease-in-out ${i*0.15}s infinite`}}/>
+        ))}
+
+        {/* ── SUN ── */}
+        <div style={{position:"absolute",top:"6%",right:"12%",zIndex:2,animation:"sun-glow 3s ease-in-out infinite"}}>
+          <svg width="80" height="80" viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="26" fill="#FFB300" opacity="0.95"/>
+            <circle cx="40" cy="40" r="20" fill="#FFD740"/>
+            {[...Array(8)].map((_,i)=>{
+              const a=(i*45)*Math.PI/180;
+              return <line key={i} x1={40+30*Math.cos(a)} y1={40+30*Math.sin(a)} x2={40+36*Math.cos(a)} y2={40+36*Math.sin(a)} stroke="#FFB300" strokeWidth="3" strokeLinecap="round"/>;
+            })}
+          </svg>
+        </div>
+
+        {/* ── DISTANT MOUNTAINS / MESAS ── */}
+        <svg viewBox="0 0 480 120" preserveAspectRatio="none" style={{position:"absolute",bottom:"30%",left:0,width:"100%",zIndex:2,opacity:0.55}}>
+          <polygon points="0,120 60,40 130,90 200,20 280,75 360,30 430,65 480,45 480,120" fill="#8B3A0A"/>
+          <polygon points="0,120 40,70 90,100 160,55 240,85 310,50 390,80 480,60 480,120" fill="#A0440F"/>
+        </svg>
+
+        {/* ── DESERT FLOOR ── */}
+        <svg viewBox="0 0 480 180" preserveAspectRatio="none" style={{position:"absolute",bottom:0,left:0,width:"100%",zIndex:3,animation:"heatwave 6s ease-in-out infinite"}}>
+          {/* Sand dunes */}
+          <ellipse cx="80" cy="170" rx="120" ry="30" fill="#C47A2B"/>
+          <ellipse cx="300" cy="175" rx="180" ry="28" fill="#D4882E"/>
+          <ellipse cx="460" cy="168" rx="100" ry="25" fill="#C47A2B"/>
+          {/* Main ground */}
+          <rect x="0" y="140" width="480" height="40" fill="#B8692A"/>
+          <rect x="0" y="155" width="480" height="25" fill="#A05820"/>
+          {/* Sand texture lines */}
+          <path d="M10,148 Q80,143 150,149 Q220,155 300,147 Q370,140 450,148" stroke="#C47A2B" strokeWidth="1.5" fill="none" opacity="0.6"/>
+          <path d="M0,158 Q60,153 130,160 Q200,166 280,157 Q360,149 480,159" stroke="#C47A2B" strokeWidth="1" fill="none" opacity="0.5"/>
+        </svg>
+
+        {/* ── CACTI ── */}
+        {/* Left cactus */}
+        <svg width="60" height="100" viewBox="0 0 60 100" style={{position:"absolute",bottom:"17%",left:"5%",zIndex:4}}>
+          <rect x="24" y="10" width="12" height="75" rx="6" fill="#3d7a3d"/>
+          <rect x="8" y="38" width="16" height="8" rx="4" fill="#3d7a3d"/>
+          <rect x="8" y="22" width="8" height="24" rx="4" fill="#3d7a3d"/>
+          <rect x="36" y="30" width="16" height="8" rx="4" fill="#3d7a3d"/>
+          <rect x="44" y="14" width="8" height="24" rx="4" fill="#3d7a3d"/>
+          {/* spines */}
+          {[20,35,50,65].map(y=><line key={y} x1="24" y1={y} x2="19" y2={y-4} stroke="#2a5a2a" strokeWidth="1.5"/>)}
+          {[20,35,50,65].map(y=><line key={y+"r"} x1="36" y1={y} x2="41" y2={y-4} stroke="#2a5a2a" strokeWidth="1.5"/>)}
+        </svg>
+        {/* Right cactus small */}
+        <svg width="35" height="65" viewBox="0 0 35 65" style={{position:"absolute",bottom:"17%",right:"8%",zIndex:4}}>
+          <rect x="13" y="8" width="9" height="50" rx="4.5" fill="#3d7a3d"/>
+          <rect x="3" y="22" width="10" height="6" rx="3" fill="#3d7a3d"/>
+          <rect x="3" y="14" width="6" height="16" rx="3" fill="#3d7a3d"/>
+          <rect x="22" y="18" width="10" height="6" rx="3" fill="#3d7a3d"/>
+          <rect x="26" y="10" width="6" height="16" rx="3" fill="#3d7a3d"/>
+        </svg>
+
+        {/* ── ROCKS ── */}
+        <svg width="70" height="30" viewBox="0 0 70 30" style={{position:"absolute",bottom:"17%",left:"22%",zIndex:4}}>
+          <ellipse cx="20" cy="22" rx="18" ry="10" fill="#8B5E3C"/>
+          <ellipse cx="45" cy="20" rx="22" ry="12" fill="#7A5030"/>
+          <ellipse cx="60" cy="24" rx="12" ry="8" fill="#8B5E3C"/>
+        </svg>
+
+        {/* ── HEAT SHIMMER lines ── */}
+        <svg viewBox="0 0 480 20" preserveAspectRatio="none" style={{position:"absolute",bottom:"29%",left:0,width:"100%",zIndex:3,opacity:0.25,animation:"shimmer 2s ease-in-out infinite"}}>
+          <path d="M0,10 Q60,4 120,10 Q180,16 240,10 Q300,4 360,10 Q420,16 480,10" stroke="#ffddaa" strokeWidth="2" fill="none"/>
+          <path d="M0,15 Q80,8 160,15 Q240,22 320,15 Q400,8 480,15" stroke="#ffddaa" strokeWidth="1.5" fill="none"/>
+        </svg>
+
+        {/* ── MAIN ILLUSTRATION: Lizard hugging water drop ── */}
+        <div style={{position:"absolute",bottom:"20%",left:"50%",transform:"translateX(-50%)",zIndex:10,animation:"float 3.5s ease-in-out infinite",width:220,height:200}}>
+          <svg width="220" height="200" viewBox="0 0 220 200">
+            {/* Shadow */}
+            <ellipse cx="110" cy="192" rx="55" ry="10" fill="rgba(0,0,0,0.25)"/>
+
+            {/* ── WATER DROP (being hugged) ── */}
+            {/* Drop glow */}
+            <ellipse cx="110" cy="108" rx="38" ry="42" fill="rgba(0,200,255,0.18)" style={{animation:"breathe 2.5s ease-in-out infinite"}}/>
+            {/* Drop body */}
+            <path d="M110,52 C110,52 138,85 138,110 C138,130 126,148 110,148 C94,148 82,130 82,110 C82,85 110,52 110,52 Z" fill="url(#dropGrad)"/>
+            {/* Drop shine */}
+            <path d="M98,72 C98,72 92,88 93,100" stroke="rgba(255,255,255,0.7)" strokeWidth="4" strokeLinecap="round" fill="none" style={{animation:"drop-shine 2s ease-in-out infinite"}}/>
+            <circle cx="102" cy="68" r="4" fill="rgba(255,255,255,0.55)"/>
+            {/* Drop face */}
+            <circle cx="103" cy="110" r="3.5" fill="#003f5c"/>
+            <circle cx="117" cy="110" r="3.5" fill="#003f5c"/>
+            <circle cx="104" cy="109" r="1.2" fill="#fff"/>
+            <circle cx="118" cy="109" r="1.2" fill="#fff"/>
+            <path d="M104,120 Q110,126 116,120" stroke="#003f5c" strokeWidth="2.5" strokeLinecap="round" fill="none"/>
+            {/* Drop cheeks blush */}
+            <ellipse cx="97" cy="118" rx="5" ry="3" fill="rgba(255,180,180,0.45)"/>
+            <ellipse cx="123" cy="118" rx="5" ry="3" fill="rgba(255,180,180,0.45)"/>
+
+            {/* ── LIZARD BODY ── */}
+            {/* Tail */}
+            <path d="M155,155 Q185,165 200,148 Q210,135 195,128 Q182,122 172,132 Q162,142 155,150" fill="#5a9e3a" stroke="#3d7a2a" strokeWidth="1.5"/>
+            {/* Tail tip */}
+            <ellipse cx="201" cy="144" rx="6" ry="5" fill="#4a8e2a" transform="rotate(-20,201,144)"/>
+
+            {/* Back legs */}
+            <path d="M143,162 Q148,178 140,188 Q134,195 128,190" stroke="#4a8e2a" strokeWidth="8" strokeLinecap="round" fill="none"/>
+            <path d="M128,190 Q122,196 118,193" stroke="#4a8e2a" strokeWidth="5" strokeLinecap="round" fill="none"/>
+            <path d="M128,190 Q125,198 120,197" stroke="#4a8e2a" strokeWidth="4" strokeLinecap="round" fill="none"/>
+            <path d="M128,190 Q132,198 128,199" stroke="#4a8e2a" strokeWidth="4" strokeLinecap="round" fill="none"/>
+
+            {/* Body */}
+            <ellipse cx="118" cy="155" rx="30" ry="20" fill="#5aba38" stroke="#3d7a2a" strokeWidth="1.5"/>
+            {/* Belly */}
+            <ellipse cx="116" cy="158" rx="20" ry="13" fill="#a8e06a" opacity="0.7"/>
+            {/* Body spots */}
+            <circle cx="100" cy="148" r="4" fill="#3d9a20" opacity="0.5"/>
+            <circle cx="115" cy="143" r="3" fill="#3d9a20" opacity="0.4"/>
+            <circle cx="128" cy="150" r="3.5" fill="#3d9a20" opacity="0.5"/>
+
+            {/* LEFT ARM (wrapping around drop - behind) */}
+            <path d="M90,152 Q72,140 74,118 Q76,100 84,98" stroke="#4a8e2a" strokeWidth="9" strokeLinecap="round" fill="none"/>
+            <path d="M84,98 Q80,90 82,85" stroke="#4a8e2a" strokeWidth="7" strokeLinecap="round" fill="none"/>
+            {/* left hand fingers */}
+            <path d="M82,85 Q76,80 74,76" stroke="#4a8e2a" strokeWidth="4" strokeLinecap="round" fill="none"/>
+            <path d="M82,85 Q79,79 80,74" stroke="#4a8e2a" strokeWidth="4" strokeLinecap="round" fill="none"/>
+            <path d="M82,85 Q83,78 85,74" stroke="#4a8e2a" strokeWidth="4" strokeLinecap="round" fill="none"/>
+
+            {/* RIGHT ARM (wrapping around drop - front) */}
+            <path d="M142,148 Q158,136 156,116 Q154,98 146,96" stroke="#5aba38" strokeWidth="9" strokeLinecap="round" fill="none"/>
+            <path d="M146,96 Q150,88 148,83" stroke="#5aba38" strokeWidth="7" strokeLinecap="round" fill="none"/>
+            {/* right hand fingers */}
+            <path d="M148,83 Q154,78 156,74" stroke="#5aba38" strokeWidth="4" strokeLinecap="round" fill="none"/>
+            <path d="M148,83 Q151,77 152,72" stroke="#5aba38" strokeWidth="4" strokeLinecap="round" fill="none"/>
+            <path d="M148,83 Q147,76 145,72" stroke="#5aba38" strokeWidth="4" strokeLinecap="round" fill="none"/>
+
+            {/* Front legs */}
+            <path d="M93,164 Q88,180 80,188 Q74,195 70,191" stroke="#4a8e2a" strokeWidth="8" strokeLinecap="round" fill="none"/>
+            <path d="M70,191 Q64,196 60,193" stroke="#4a8e2a" strokeWidth="5" strokeLinecap="round" fill="none"/>
+            <path d="M70,191 Q67,199 62,198" stroke="#4a8e2a" strokeWidth="4" strokeLinecap="round" fill="none"/>
+            <path d="M70,191 Q74,199 70,200" stroke="#4a8e2a" strokeWidth="4" strokeLinecap="round" fill="none"/>
+
+            {/* NECK */}
+            <ellipse cx="110" cy="145" rx="14" ry="9" fill="#5aba38" stroke="#3d7a2a" strokeWidth="1.5"/>
+
+            {/* HEAD */}
+            <ellipse cx="110" cy="132" rx="22" ry="17" fill="#5aba38" stroke="#3d7a2a" strokeWidth="1.5"/>
+            {/* Head top color variation */}
+            <ellipse cx="110" cy="124" rx="16" ry="10" fill="#6aca46" opacity="0.6"/>
+            {/* Snout */}
+            <ellipse cx="110" cy="142" rx="10" ry="6" fill="#5aba38"/>
+            <ellipse cx="110" cy="144" rx="7" ry="3.5" fill="#4a8e2a"/>
+            {/* Nostrils */}
+            <circle cx="107" cy="143" r="1.5" fill="#2a5a1a"/>
+            <circle cx="113" cy="143" r="1.5" fill="#2a5a1a"/>
+            {/* Eyes */}
+            <circle cx="100" cy="128" r="7" fill="#fff" stroke="#3d7a2a" strokeWidth="1.5"/>
+            <circle cx="120" cy="128" r="7" fill="#fff" stroke="#3d7a2a" strokeWidth="1.5"/>
+            <circle cx="101" cy="129" r="4.5" fill="#ff6600"/>
+            <circle cx="121" cy="129" r="4.5" fill="#ff6600"/>
+            <circle cx="102" cy="129" r="2.5" fill="#1a1a00"/>
+            <circle cx="122" cy="129" r="2.5" fill="#1a1a00"/>
+            <circle cx="103" cy="128" r="1" fill="#fff"/>
+            <circle cx="123" cy="128" r="1" fill="#fff"/>
+            {/* Eyelids / happy squint */}
+            <path d="M93,125 Q100,120 107,125" stroke="#3d7a2a" strokeWidth="2" fill="#6aca46" opacity="0.5"/>
+            <path d="M113,125 Q120,120 127,125" stroke="#3d7a2a" strokeWidth="2" fill="#6aca46" opacity="0.5"/>
+            {/* Smile */}
+            <path d="M103,142 Q110,148 117,142" stroke="#2a5a1a" strokeWidth="2" strokeLinecap="round" fill="none"/>
+            {/* Cheeks */}
+            <ellipse cx="93" cy="136" rx="6" ry="4" fill="rgba(255,150,100,0.35)"/>
+            <ellipse cx="127" cy="136" rx="6" ry="4" fill="rgba(255,150,100,0.35)"/>
+            {/* Dewlap (chin flap) */}
+            <path d="M104,146 Q110,154 116,146" fill="#ff7a3a" opacity="0.7"/>
+            {/* Crest/spines on back */}
+            {[0,1,2,3,4].map(i=>(
+              <polygon key={i} points={`${104+i*5},${152-i*2} ${101+i*5},${144-i*2} ${107+i*5},${144-i*2}`} fill="#3a9a1a" opacity="0.7"/>
+            ))}
+
+            {/* Gradient def */}
+            <defs>
+              <linearGradient id="dropGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#80dfff"/>
+                <stop offset="50%" stopColor="#00b4d8"/>
+                <stop offset="100%" stopColor="#0077b6"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+
+        {/* ── CONTENT OVERLAY (bottom card) ── */}
+        <div style={{position:"relative",zIndex:20,width:"100%",maxWidth:480,background:"linear-gradient(180deg,rgba(20,8,0,0.0) 0%,rgba(20,8,0,0.82) 25%,rgba(10,4,0,0.97) 100%)",padding:"60px 32px 40px",display:"flex",flexDirection:"column",alignItems:"center"}}>
+          <h1 style={{fontSize:"3.8rem",fontWeight:900,color:"#FFD740",letterSpacing:5,textShadow:"0 0 25px #ffb30099,0 2px 0 #7a3000",margin:"0 0 4px"}}>GANRRO</h1>
+          <p style={{color:"#f5c97a",fontSize:"0.95rem",letterSpacing:3,margin:"0 0 6px",textTransform:"uppercase"}}>Cuida el agua. Cuida tu mundo.</p>
+          <p style={{color:"#c8a060",textAlign:"center",maxWidth:280,lineHeight:1.7,fontSize:"0.88rem",margin:"0 0 32px",opacity:0.9}}>
+            En el desierto, cada gota cuenta. Ayuda a tu lagartija a proteger el agua que queda.
+          </p>
+          <button onClick={()=>setState(prev=>({...prev,screen:"onboarding"}))} style={{padding:"16px 52px",background:"linear-gradient(90deg,#e8700a,#FFB300,#FFD740)",border:"none",borderRadius:50,color:"#1a0800",fontWeight:900,fontSize:"1.15rem",cursor:"pointer",boxShadow:"0 0 30px #ffb30055,0 4px 16px rgba(0,0,0,0.4)",animation:"pulse 2s ease-in-out infinite",letterSpacing:1,textTransform:"uppercase"}}>
+            ¡Empezar! 🦎
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.screen === "onboarding") {
+    return (
+      <div style={{minHeight:"100vh",background:"linear-gradient(135deg,#0d2137,#0a3d2e)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:24,fontFamily:"'Trebuchet MS',sans-serif"}}>
+        <h2 style={{color:"#00e5ff",fontSize:"1.8rem",marginBottom:8}}>¡Bienvenido a Ganrro!</h2>
+        <p style={{color:"#a8e6cf",textAlign:"center",maxWidth:320,marginBottom:32}}>Primero, ponle nombre a tu lagartija:</p>
+        <div style={{fontSize:"6rem",marginBottom:24}}>🥚</div>
+        <input value={nameInput} onChange={e=>setNameInput(e.target.value)} placeholder="Ej: Gotera, Azul, Gotita..." style={{padding:"14px 20px",borderRadius:12,border:"2px solid #00e5ff",background:"#0a1628",color:"#fff",fontSize:"1.1rem",width:"100%",maxWidth:280,textAlign:"center",outline:"none",fontFamily:"'Trebuchet MS',sans-serif"}}/>
+        <button onClick={()=>{
+          const n={...DEFAULT_STATE,screen:"main",firstLaunch:false,lizardName:nameInput||"Gotera",lastActiveDate:new Date().toDateString()};
+          setState(n); save(n);
+        }} style={{marginTop:24,padding:"14px 40px",background:"linear-gradient(90deg,#00b4d8,#00e5ff)",border:"none",borderRadius:50,color:"#0a1628",fontWeight:800,fontSize:"1rem",cursor:"pointer"}}>
+          ¡Comenzar aventura!
+        </button>
+      </div>
+    );
+  }
+
+  if (state.screen === "death") {
+    return (
+      <div style={{minHeight:"100vh",background:"linear-gradient(135deg,#1a0000,#2d0000)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",fontFamily:"'Trebuchet MS',sans-serif",padding:24}}>
+        <div style={{fontSize:"5rem",marginBottom:16}}>💀</div>
+        <h2 style={{color:"#ff4444",fontSize:"2rem",textAlign:"center"}}>Tu lagartija murió...</h2>
+        <p style={{color:"#ff9999",textAlign:"center",maxWidth:300,marginBottom:8}}>Perdiste tu racha y <strong>{state.lizardName}</strong> no sobrevivió.</p>
+        <p style={{color:"#ff7777",textAlign:"center",maxWidth:300,marginBottom:40,fontSize:"0.9rem"}}>El agua que no ahorraste desapareció con ella. Pero puedes volver a empezar.</p>
+        <button onClick={resetGame} style={{padding:"16px 40px",background:"linear-gradient(90deg,#ff4444,#ff6666)",border:"none",borderRadius:50,color:"#fff",fontWeight:800,fontSize:"1rem",cursor:"pointer"}}>
+          Comenzar de nuevo 🔄
+        </button>
+      </div>
+    );
+  }
+
+  // ── MAIN SCREEN ─────────────────────────────────────────────────────────────
+  const todayDone = getTodayMissions();
+  const missionsDoneToday = todayDone.length;
+
+  return (
+    <div style={{minHeight:"100vh",background:"linear-gradient(180deg,#0d2137 0%,#0a3d2e 100%)",fontFamily:"'Trebuchet MS',sans-serif",color:"#fff",maxWidth:480,margin:"0 auto",position:"relative",overflow:"hidden"}}>
+      <style>{`
+        @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+        @keyframes pop{0%{transform:scale(0.5);opacity:0}70%{transform:scale(1.15)}100%{transform:scale(1);opacity:1}}
+        @keyframes slide-up{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}
+        @keyframes bounce{0%,100%{transform:scale(1)}50%{transform:scale(1.3) rotate(10deg)}}
+        @keyframes coinfly{0%{transform:translateY(0);opacity:1}100%{transform:translateY(-80px);opacity:0}}
+        @keyframes wiggle{0%,100%{transform:rotate(0deg)}25%{transform:rotate(-15deg)}75%{transform:rotate(15deg)}}
+        .tab-btn:hover{background:rgba(0,229,255,0.15)!important}
+        .mission-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,229,255,0.2)!important}
+        .shop-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,229,255,0.3)!important}
+      `}</style>
+
+      {/* Notification */}
+      {notification && (
+        <div style={{position:"fixed",top:20,left:"50%",transform:"translateX(-50%)",background:notification.type==="error"?"#c62828":"#1b5e20",border:`1px solid ${notification.type==="error"?"#f44336":"#4caf50"}`,borderRadius:12,padding:"12px 24px",color:"#fff",fontWeight:700,zIndex:999,animation:"slide-up 0.3s ease",boxShadow:"0 8px 32px rgba(0,0,0,0.4)",whiteSpace:"nowrap"}}>
+          {notification.msg}
+        </div>
+      )}
+
+      {/* Reward popup */}
+      {reward && (
+        <div style={{position:"fixed",top:"38%",left:"50%",transform:"translate(-50%,-50%)",background:"rgba(10,22,40,0.96)",border:`2px solid ${reward.type==="penalty"?"#f44336":reward.type==="bonus"&&reward.bonus>0?"#ffd700":"#4caf50"}`,borderRadius:20,padding:"24px 32px",textAlign:"center",zIndex:998,animation:"pop 0.4s ease",minWidth:220}}>
+          {reward.type === "penalty" ? (
+            <>
+              <div style={{fontSize:"2.5rem"}}>😓</div>
+              <p style={{color:"#ff6b6b",fontSize:"1.1rem",fontWeight:900,margin:"8px 0 4px"}}>+{reward.amount} 🪙</p>
+              <p style={{color:"#ff9999",fontSize:"0.85rem",margin:"0 0 4px"}}>¡Te pasaste del tiempo!</p>
+              <p style={{color:"#ffaaaa",fontSize:"0.8rem",margin:0}}>-{reward.penalty} felicidad 💔</p>
+            </>
+          ) : reward.type === "bonus" && reward.bonus > 0 ? (
+            <>
+              <div style={{fontSize:"2.5rem",animation:"coinfly 1.5s ease forwards"}}>⭐</div>
+              <p style={{color:"#ffd700",fontSize:"1.4rem",fontWeight:900,margin:"8px 0 2px"}}>+{reward.amount} 🪙</p>
+              <p style={{color:"#a8e6cf",fontSize:"0.8rem",margin:"0 0 2px"}}>Base: {reward.amount - reward.bonus} + Bonus: {reward.bonus}</p>
+              <p style={{color:"#ffd700",fontSize:"0.8rem",margin:0}}>¡Ahorraste {Math.floor(reward.secondsSaved/60)}:{String(reward.secondsSaved%60).padStart(2,"0")} min! 💧</p>
+            </>
+          ) : (
+            <>
+              <div style={{fontSize:"2.5rem",animation:"coinfly 1.5s ease forwards"}}>🪙</div>
+              <p style={{color:"#ffd700",fontSize:"1.5rem",fontWeight:900,margin:"8px 0 4px"}}>+{reward.amount}</p>
+              <p style={{color:"#a8e6cf",fontSize:"0.85rem"}}>¡{reward.mission} completada!</p>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Header */}
+      <div style={{padding:"16px 20px 8px",display:"flex",justifyContent:"space-between",alignItems:"center",background:"rgba(0,0,0,0.2)"}}>
+        <div>
+          <h1 style={{margin:0,fontSize:"1.5rem",fontWeight:900,color:"#00e5ff",letterSpacing:2}}>GANRRO</h1>
+          <p style={{margin:0,fontSize:"0.75rem",color:"#7ec8e3"}}>💧 Ahorra agua, salva el mundo</p>
+        </div>
+        <div style={{display:"flex",gap:12,alignItems:"center"}}>
+          <div style={{background:"rgba(255,215,0,0.15)",border:"1px solid #ffd700",borderRadius:20,padding:"6px 12px",display:"flex",gap:6,alignItems:"center"}}>
+            <span>🪙</span><span style={{color:"#ffd700",fontWeight:800}}>{state.coins}</span>
+          </div>
+          <div style={{background:"rgba(255,100,0,0.15)",border:"1px solid #ff6400",borderRadius:20,padding:"6px 12px",display:"flex",gap:6,alignItems:"center"}}>
+            <span>🔥</span><span style={{color:"#ff8c42",fontWeight:800}}>{state.streak}</span>
+          </div>
+          {state.streakShields > 0 && (
+            <div style={{background:"rgba(0,229,255,0.15)",border:"1px solid #00e5ff",borderRadius:20,padding:"6px 10px",display:"flex",gap:4,alignItems:"center"}}>
+              <span>🛡️</span><span style={{color:"#00e5ff",fontWeight:800}}>{state.streakShields}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Tab Navigation */}
+      <div style={{display:"flex",background:"rgba(0,0,0,0.3)",borderBottom:"1px solid rgba(0,229,255,0.2)"}}>
+        {[["home","🏠","Inicio"],["missions","📋","Misiones"],["shop","🏪","Tienda"],["snake","🎮","Jugar"]].map(([tab,icon,label])=>(
+          <button key={tab} className="tab-btn" onClick={()=>setActiveTab(tab)} style={{flex:1,padding:"10px 4px",background:activeTab===tab?"rgba(0,229,255,0.15)":"transparent",border:"none",borderBottom:activeTab===tab?"2px solid #00e5ff":"2px solid transparent",color:activeTab===tab?"#00e5ff":"#7ec8e3",cursor:"pointer",fontSize:"0.7rem",transition:"all 0.2s"}}>
+            <div style={{fontSize:"1.1rem"}}>{icon}</div>
+            <div style={{fontWeight:activeTab===tab?700:400}}>{label}</div>
+          </button>
+        ))}
+      </div>
+
+      {/* HOME TAB */}
+      {activeTab === "home" && (
+        <div style={{padding:"20px 16px"}}>
+          {/* Pet area */}
+          <div style={{background:"linear-gradient(135deg,rgba(10,61,46,0.8),rgba(13,33,55,0.8))",borderRadius:20,padding:24,border:"1px solid rgba(0,229,255,0.2)",marginBottom:16,textAlign:"center",position:"relative"}}>
+            {/* Nest decorations */}
+            <div style={{position:"absolute",bottom:16,left:12,fontSize:"1.3rem",opacity:0.7,display:"flex",gap:2,flexWrap:"wrap",maxWidth:80}}>
+              {state.owned.includes("nest1")&&<span>🍃</span>}
+              {state.owned.includes("nest2")&&<span>🪨</span>}
+              {state.owned.includes("nest3")&&<span>⛲</span>}
+              {state.owned.includes("nest4")&&<span>🌿</span>}
+              {state.owned.includes("nest5")&&<span>🪵</span>}
+              {state.owned.includes("nest6")&&<span>💦</span>}
+              {state.owned.includes("nest7")&&<span>🌺</span>}
+              {state.owned.includes("nest8")&&<span>💎</span>}
+              {state.owned.includes("nest9")&&<span>🔦</span>}
+              {state.owned.includes("nest10")&&<span>🪺</span>}
+            </div>
+            <p style={{color:"#7ec8e3",fontSize:"0.8rem",margin:"0 0 4px",letterSpacing:1}}>{EVO_SPRITES[state.evoLevel].name}</p>
+            {/* SVG Pet with clothing overlay */}
+            <div style={{position:"relative",display:"inline-block"}} onClick={()=>{setPetAnim(true);setTimeout(()=>setPetAnim(false),600);}}>
+              <PetSprite level={state.evoLevel} owned={state.owned} anim={petAnim}/>
+              {/* Clothing overlays - positioned relative to sprite */}
+              <div style={{position:"absolute",top:0,left:0,right:0,bottom:0,pointerEvents:"none"}}>
+                {state.owned.includes("crown")&&<span style={{position:"absolute",top:-8,left:"50%",transform:"translateX(-50%)",fontSize:"1.6rem"}}>👑</span>}
+                {state.owned.includes("hat")&&!state.owned.includes("crown")&&<span style={{position:"absolute",top:-4,left:"50%",transform:"translateX(-50%)",fontSize:"1.5rem"}}>🎩</span>}
+                {state.owned.includes("bow")&&<span style={{position:"absolute",top:6,right:4,fontSize:"1.2rem"}}>🎀</span>}
+                {state.owned.includes("glasses")&&<span style={{position:"absolute",top:"28%",left:"50%",transform:"translateX(-50%)",fontSize:"1.1rem"}}>🕶️</span>}
+                {state.owned.includes("scarf")&&<span style={{position:"absolute",top:"48%",left:"50%",transform:"translateX(-50%)",fontSize:"1.1rem"}}>🧣</span>}
+                {state.owned.includes("tshirt")&&<span style={{position:"absolute",top:"55%",left:"50%",transform:"translateX(-50%)",fontSize:"1.1rem"}}>👕</span>}
+                {state.owned.includes("cape")&&<span style={{position:"absolute",top:"40%",right:0,fontSize:"1.3rem"}}>🦸</span>}
+                {state.owned.includes("backpack")&&<span style={{position:"absolute",top:"40%",left:0,fontSize:"1.2rem"}}>🎒</span>}
+                {state.owned.includes("boots")&&<span style={{position:"absolute",bottom:4,left:"50%",transform:"translateX(-50%)",fontSize:"1.1rem"}}>🥾</span>}
+              </div>
+            </div>
+            <h3 style={{color:"#fff",margin:"8px 0 4px",fontSize:"1.4rem"}}>{state.lizardName}</h3>
+            {/* Happiness bar */}
+            <div style={{marginTop:12}}>
+              <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                <span style={{color:"#a8e6cf",fontSize:"0.75rem"}}>😊 Felicidad</span>
+                <span style={{color:"#a8e6cf",fontSize:"0.75rem"}}>{state.happiness}%</span>
+              </div>
+              <div style={{background:"rgba(0,0,0,0.3)",borderRadius:50,height:8,overflow:"hidden"}}>
+                <div style={{height:"100%",width:`${state.happiness}%`,background:`linear-gradient(90deg,#4caf50,#8bc34a)`,borderRadius:50,transition:"width 0.5s ease"}}/>
+              </div>
+            </div>
+            {state.evoLevel < 4 && (
+              <p style={{color:"#ffd700",fontSize:"0.75rem",marginTop:12}}>
+                💡 Completa misiones y compra la evolución en la tienda para que {state.lizardName} crezca
+              </p>
+            )}
+            {state.evoLevel === 4 && <p style={{color:"#00e5ff",fontSize:"0.85rem",marginTop:8}}>⭐ ¡{state.lizardName} alcanzó su forma máxima!</p>}
+          </div>
+
+          {/* Stats */}
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,marginBottom:16}}>
+            {[
+              ["🔥","Racha",`${state.streak} días`],
+              ["✅","Hoy",`${missionsDoneToday}/${MISSIONS.length}`],
+              ["🛡️","Escudos",state.streakShields],
+            ].map(([icon,label,val])=>(
+              <div key={label} style={{background:"rgba(0,0,0,0.3)",borderRadius:12,padding:"12px 8px",textAlign:"center",border:"1px solid rgba(0,229,255,0.1)"}}>
+                <div style={{fontSize:"1.5rem"}}>{icon}</div>
+                <div style={{color:"#00e5ff",fontWeight:800,fontSize:"1rem"}}>{val}</div>
+                <div style={{color:"#7ec8e3",fontSize:"0.7rem"}}>{label}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Today's progress */}
+          <div style={{background:"rgba(0,0,0,0.2)",borderRadius:16,padding:16,border:"1px solid rgba(0,229,255,0.1)"}}>
+            <h4 style={{margin:"0 0 12px",color:"#00e5ff",fontSize:"0.9rem"}}>📅 Misiones de hoy</h4>
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              {MISSIONS.map(m=>(
+                <div key={m.id} style={{padding:"6px 10px",borderRadius:20,background:isMissionDone(m.id)?"rgba(76,175,80,0.3)":"rgba(0,0,0,0.3)",border:`1px solid ${isMissionDone(m.id)?"#4caf50":"rgba(255,255,255,0.1)"}`,fontSize:"0.75rem",color:isMissionDone(m.id)?"#a5d6a7":"#7ec8e3"}}>
+                  {isMissionDone(m.id)?"✅":"⭕"} {m.icon}
+                </div>
+              ))}
+            </div>
+            <div style={{marginTop:12,background:"rgba(0,0,0,0.3)",borderRadius:50,height:6,overflow:"hidden"}}>
+              <div style={{height:"100%",width:`${(missionsDoneToday/MISSIONS.length)*100}%`,background:"linear-gradient(90deg,#00b4d8,#00e5ff)",borderRadius:50,transition:"width 0.5s ease"}}/>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MISSIONS TAB */}
+      {activeTab === "missions" && (
+        <div style={{padding:"16px"}}>
+          <h3 style={{color:"#00e5ff",margin:"0 0 4px"}}>📋 Misiones de ahorro</h3>
+          <p style={{color:"#7ec8e3",fontSize:"0.8rem",margin:"0 0 16px"}}>Completa misiones en la vida real para ganar monedas 🪙</p>
+          <div style={{display:"flex",flexDirection:"column",gap:10}}>
+            {MISSIONS.map(mission=>{
+              const done = isMissionDone(mission.id);
+              return (
+                <div key={mission.id} className="mission-card" style={{background:done?"rgba(76,175,80,0.15)":"rgba(0,0,0,0.3)",border:`1px solid ${done?"#4caf50":"rgba(0,229,255,0.2)"}`,borderRadius:16,padding:"14px 16px",display:"flex",alignItems:"center",gap:14,cursor:done?"default":"pointer",transition:"all 0.2s",boxShadow:"0 4px 12px rgba(0,0,0,0.2)"}} onClick={()=>!done&&startMission(mission)}>
+                  <div style={{fontSize:"2rem",flexShrink:0}}>{mission.icon}</div>
+                  <div style={{flex:1,minWidth:0}}>
+                    <p style={{margin:0,fontWeight:700,color:done?"#a5d6a7":"#fff",fontSize:"0.9rem"}}>{mission.title}</p>
+                    <p style={{margin:"2px 0 0",fontSize:"0.75rem",color:"#7ec8e3"}}>{mission.desc}</p>
+                  </div>
+                  <div style={{flexShrink:0,textAlign:"center"}}>
+                    {done ? (
+                      <span style={{fontSize:"1.5rem"}}>✅</span>
+                    ) : (
+                      <div style={{background:"rgba(255,215,0,0.15)",border:"1px solid #ffd700",borderRadius:20,padding:"4px 10px",color:"#ffd700",fontSize:"0.8rem",fontWeight:700}}>
+                        +{mission.reward}🪙
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* SHOP TAB */}
+      {activeTab === "shop" && (
+        <div style={{padding:"16px"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+            <h3 style={{color:"#00e5ff",margin:0}}>🏪 Tienda</h3>
+            <div style={{background:"rgba(255,215,0,0.15)",border:"1px solid #ffd700",borderRadius:20,padding:"6px 14px",color:"#ffd700",fontWeight:800}}>
+              🪙 {state.coins}
+            </div>
+          </div>
+          <div style={{display:"flex",gap:6,marginBottom:16,overflowX:"auto",paddingBottom:4}}>
+            {[["evolution","⬆️ Evolución"],["clothes","👗 Ropa"],["food","🍎 Comida"],["nest","🏡 Nido"]].map(([cat,label])=>(
+              <button key={cat} onClick={()=>setShopCategory(cat)} style={{padding:"8px 14px",borderRadius:20,border:`1px solid ${shopCategory===cat?"#00e5ff":"rgba(0,229,255,0.2)"}`,background:shopCategory===cat?"rgba(0,229,255,0.15)":"transparent",color:shopCategory===cat?"#00e5ff":"#7ec8e3",cursor:"pointer",whiteSpace:"nowrap",fontSize:"0.8rem",fontWeight:shopCategory===cat?700:400}}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:10}}>
+            {SHOP_ITEMS.filter(i=>i.category===shopCategory).map(item=>{
+              const owned = state.owned.includes(item.id);
+              const canBuy = state.coins >= item.price && !owned;
+              const isNextEvo = item.category==="evolution" && item.evoLevel === state.evoLevel + 1;
+              const isLockedEvo = item.category==="evolution" && item.evoLevel > state.evoLevel + 1;
+              return (
+                <div key={item.id} className="shop-card" style={{background:owned?"rgba(76,175,80,0.1)":isLockedEvo?"rgba(0,0,0,0.2)":"rgba(0,0,0,0.3)",border:`1px solid ${owned?"#4caf50":isNextEvo?"#ffd700":"rgba(0,229,255,0.15)"}`,borderRadius:16,padding:"14px 16px",display:"flex",alignItems:"center",gap:14,transition:"all 0.2s",boxShadow:"0 4px 12px rgba(0,0,0,0.2)",opacity:isLockedEvo?0.5:1}}>
+                  <div style={{fontSize:"2rem",flexShrink:0}}>{item.icon}</div>
+                  <div style={{flex:1}}>
+                    <p style={{margin:0,fontWeight:700,color:owned?"#a5d6a7":"#fff",fontSize:"0.9rem"}}>{item.name}</p>
+                    <p style={{margin:"2px 0 0",fontSize:"0.75rem",color:"#7ec8e3"}}>{item.desc}</p>
+                    {isNextEvo && <p style={{margin:"4px 0 0",fontSize:"0.7rem",color:"#ffd700"}}>⭐ Siguiente evolución disponible</p>}
+                    {isLockedEvo && <p style={{margin:"4px 0 0",fontSize:"0.7rem",color:"#ff8c42"}}>🔒 Evoluciona primero</p>}
+                  </div>
+                  {owned ? (
+                    <span style={{fontSize:"1.2rem"}}>✅</span>
+                  ) : (
+                    <button onClick={()=>buyItem(item)} disabled={!canBuy&&!isLockedEvo} style={{padding:"8px 14px",background:canBuy?"linear-gradient(90deg,#00b4d8,#00e5ff)":isLockedEvo?"rgba(100,100,100,0.3)":"rgba(100,100,100,0.3)",border:"none",borderRadius:12,color:canBuy?"#0a1628":"#666",fontWeight:700,cursor:canBuy?"pointer":"not-allowed",fontSize:"0.8rem",flexShrink:0,whiteSpace:"nowrap"}}>
+                      {isLockedEvo?"🔒":`🪙${item.price}`}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* GAMES TAB */}
+      {activeTab === "snake" && (
+        <div style={{padding:"16px 14px"}}>
+          <h3 style={{color:"#00e5ff",margin:"0 0 2px",fontSize:"1.1rem"}}>🎮 Juegos con {state.lizardName}</h3>
+          <p style={{color:"#7ec8e3",fontSize:"0.78rem",margin:"0 0 14px"}}>Interactúa con tu lagartija y gana recompensas</p>
+
+          {/* Pou-style interactive games */}
+          <p style={{color:"#e91e63",fontWeight:700,fontSize:"0.78rem",margin:"0 0 8px",letterSpacing:1}}>💖 INTERACTIVOS</p>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:14}}>
+            {[
+              {label:"Mimar",icon:"💖",desc:"Toca a tu lagartija",color:"#e91e63",bg:"rgba(233,30,99,0.12)",border:"#e91e63",fn:()=>setShowCuddle(true)},
+              {label:"Bañar",icon:"🛁",desc:"Frota y limpia",color:"#29b6f6",bg:"rgba(41,182,246,0.12)",border:"#29b6f6",fn:()=>setShowBath(true)},
+              {label:"Alimentar",icon:"🍽️",desc:"Arrastra comida",color:"#ff9800",bg:"rgba(255,152,0,0.12)",border:"#ff9800",fn:()=>setShowFeed(true)},
+              {label:"Gotitas",icon:"💧",desc:"Toca las gotas",color:"#00e5ff",bg:"rgba(0,229,255,0.12)",border:"#00e5ff",fn:()=>setShowBubble(true)},
+            ].map(g=>(
+              <button key={g.label} onClick={g.fn} style={{background:g.bg,border:`1.5px solid ${g.border}`,borderRadius:16,padding:"14px 10px",cursor:"pointer",textAlign:"center",transition:"transform 0.15s"}}>
+                <div style={{fontSize:"2rem",marginBottom:4}}>{g.icon}</div>
+                <div style={{color:g.color,fontWeight:800,fontSize:"0.88rem"}}>{g.label}</div>
+                <div style={{color:"#7ec8e3",fontSize:"0.68rem",marginTop:2}}>{g.desc}</div>
+              </button>
+            ))}
+          </div>
+
+          {/* Action games */}
+          <p style={{color:"#ffd700",fontWeight:700,fontSize:"0.78rem",margin:"0 0 8px",letterSpacing:1}}>⚔️ DE ACCIÓN</p>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:14}}>
+            {[
+              {label:"Aventura",icon:"🏃",desc:"Plataformas Mario",color:"#ffd700",bg:"rgba(255,215,0,0.1)",border:"#ffd700",fn:()=>setShowMario(true)},
+              {label:"Snake",icon:"🐍",desc:"Recoge 5 gotas",color:"#4caf50",bg:"rgba(76,175,80,0.1)",border:"#4caf50",fn:()=>setShowSnake(true)},
+            ].map(g=>(
+              <button key={g.label} onClick={g.fn} style={{background:g.bg,border:`1.5px solid ${g.border}`,borderRadius:16,padding:"14px 10px",cursor:"pointer",textAlign:"center"}}>
+                <div style={{fontSize:"2rem",marginBottom:4}}>{g.icon}</div>
+                <div style={{color:g.color,fontWeight:800,fontSize:"0.88rem"}}>{g.label}</div>
+                <div style={{color:"#7ec8e3",fontSize:"0.68rem",marginTop:2}}>{g.desc}</div>
+              </button>
+            ))}
+          </div>
+
+          {/* Shields status */}
+          <div style={{background:"rgba(0,0,0,0.2)",borderRadius:14,padding:"10px 14px",border:"1px solid rgba(0,229,255,0.1)",display:"flex",gap:10,alignItems:"center"}}>
+            <span style={{fontSize:"1.4rem"}}>🛡️</span>
+            <div>
+              <p style={{color:"#00e5ff",fontWeight:700,margin:0,fontSize:"0.82rem"}}>Escudos: {state.streakShields}</p>
+              <p style={{color:"#7ec8e3",fontSize:"0.7rem",margin:0}}>Snake da escudos para proteger tu racha.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom padding */}
+      <div style={{height:20}}/>
+
+      {/* MISSION MODAL */}
+      {missionModal && !confirmModal && (
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.8)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:100}}>
+          <div style={{background:"linear-gradient(135deg,#0d2137,#0a3d2e)",borderRadius:"20px 20px 0 0",padding:28,width:"100%",maxWidth:480,border:"1px solid rgba(0,229,255,0.3)",animation:"slide-up 0.3s ease"}}>
+            <div style={{textAlign:"center",marginBottom:20}}>
+              <div style={{fontSize:"3rem"}}>{missionModal.icon}</div>
+              <h3 style={{color:"#00e5ff",margin:"8px 0 4px"}}>{missionModal.title}</h3>
+              <p style={{color:"#a8e6cf",fontSize:"0.9rem",margin:0}}>{missionModal.desc}</p>
+              <p style={{color:"#ffd700",fontSize:"0.85rem",margin:"8px 0 0"}}>Recompensa: +{missionModal.reward} 🪙</p>
+            </div>
+            {missionModal.type === "timer" ? (
+              <div style={{textAlign:"center"}}>
+                {timerActive ? (
+                  <>
+                    {/* Time display — switches to red overflow counter when done */}
+                    {!timerFinished ? (
+                      <>
+                        <div style={{fontSize:"3.5rem",fontWeight:900,color: timerLeft <= 60 ? "#ff6b6b" : timerLeft <= 120 ? "#ffb347" : "#00e5ff",fontFamily:"monospace",margin:"12px 0",transition:"color 0.5s"}}>
+                          {Math.floor(timerLeft/60).toString().padStart(2,"0")}:{(timerLeft%60).toString().padStart(2,"0")}
+                        </div>
+                        {/* Progress bar — turns red as time runs out */}
+                        <div style={{background:"rgba(0,0,0,0.3)",borderRadius:50,height:10,marginBottom:8,overflow:"hidden"}}>
+                          <div style={{height:"100%",width:`${((missionModal.duration-timerLeft)/missionModal.duration)*100}%`,background: timerLeft <= 60 ? "linear-gradient(90deg,#f44336,#ff6b6b)" : timerLeft <= 120 ? "linear-gradient(90deg,#ff8c00,#ffb347)" : "linear-gradient(90deg,#00b4d8,#00e5ff)",borderRadius:50,transition:"width 1s linear, background 0.5s"}}/>
+                        </div>
+                        {/* Bonus indicator */}
+                        <div style={{display:"flex",justifyContent:"center",gap:8,marginBottom:14,flexWrap:"wrap"}}>
+                          {[{secs:120,bonus:20,label:"2+ min → +20🪙"},{secs:60,bonus:12,label:"1+ min → +12🪙"},{secs:30,bonus:6,label:"30s+ → +6🪙"}].map(b=>(
+                            <div key={b.secs} style={{padding:"3px 10px",borderRadius:20,fontSize:"0.7rem",background: timerLeft >= b.secs ? "rgba(76,175,80,0.25)" : "rgba(255,255,255,0.07)",border:`1px solid ${timerLeft >= b.secs ? "#4caf50" : "rgba(255,255,255,0.15)"}`,color: timerLeft >= b.secs ? "#a5d6a7" : "#555",transition:"all 0.4s"}}>
+                              {b.label}
+                            </div>
+                          ))}
+                        </div>
+                        {timerLeft <= 60 && <p style={{color:"#ff6b6b",fontSize:"0.8rem",margin:"0 0 12px",animation:"shimmer 1s ease-in-out infinite"}}>⚠️ ¡Casi se acaba el tiempo!</p>}
+                      </>
+                    ) : (
+                      <>
+                        {/* OVERTIME display */}
+                        <div style={{fontSize:"3rem",fontWeight:900,color:"#f44336",fontFamily:"monospace",margin:"12px 0",animation:"pulse 0.8s ease-in-out infinite"}}>
+                          +{Math.floor(timerOverflow/60).toString().padStart(2,"0")}:{(timerOverflow%60).toString().padStart(2,"0")}
+                        </div>
+                        <p style={{color:"#ff6b6b",fontSize:"0.9rem",margin:"0 0 6px",fontWeight:700}}>⏰ ¡Tiempo superado!</p>
+                        {/* Penalty warning */}
+                        <div style={{background:"rgba(244,67,54,0.15)",border:"1px solid #f44336",borderRadius:12,padding:"10px 14px",marginBottom:12}}>
+                          <p style={{color:"#ffaaaa",fontSize:"0.8rem",margin:"0 0 4px"}}>💔 Penalización de felicidad activa</p>
+                          <p style={{color:"#ff6b6b",fontWeight:800,margin:0,fontSize:"0.85rem"}}>
+                            -{Math.min(30, Math.floor(timerOverflow/15)*5+5)} felicidad y contando...
+                          </p>
+                        </div>
+                        <p style={{color:"#ffcccc",fontSize:"0.75rem",margin:"0 0 14px",opacity:0.8}}>Toca "¡Listo!" para detener la penalización 🚿</p>
+                      </>
+                    )}
+
+                    {/* LISTO BUTTON */}
+                    <button onClick={finishShowerEarly} style={{padding:"15px 40px",background: timerFinished ? "linear-gradient(90deg,#f44336,#ff6b6b)" : timerLeft > 0 ? "linear-gradient(90deg,#4caf50,#8bc34a)" : "linear-gradient(90deg,#00b4d8,#00e5ff)",border:"none",borderRadius:50,color:"#fff",fontWeight:900,fontSize:"1.05rem",cursor:"pointer",width:"100%",boxShadow: timerFinished ? "0 0 20px rgba(244,67,54,0.5)" : "0 0 20px rgba(76,175,80,0.4)",animation: timerFinished ? "pulse 0.8s ease-in-out infinite" : "none",letterSpacing:0.5}}>
+                      {timerFinished ? "🛑 ¡Listo! (detener penalización)" : timerLeft > 0 ? "✅ ¡Listo! Terminé antes" : "✅ ¡Listo!"}
+                    </button>
+                    <p style={{color:"#7ec8e3",fontSize:"0.72rem",marginTop:8,opacity:0.7}}>
+                      {timerLeft > 0 ? `💡 Terminar antes = monedas extra 🪙` : "Toca Listo para finalizar"}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p style={{color:"#a8e6cf",margin:"0 0 8px"}}>Inicia el temporizador cuando entres a la ducha.</p>
+                    <div style={{background:"rgba(0,229,255,0.08)",border:"1px solid rgba(0,229,255,0.2)",borderRadius:12,padding:"10px 14px",marginBottom:18,fontSize:"0.78rem",color:"#7ec8e3"}}>
+                      <p style={{margin:"0 0 4px",fontWeight:700,color:"#00e5ff"}}>💡 Sistema de bonificación:</p>
+                      <p style={{margin:"0 0 2px"}}>Termina 2+ min antes → +20 🪙 extra</p>
+                      <p style={{margin:"0 0 2px"}}>Termina 1+ min antes → +12 🪙 extra</p>
+                      <p style={{margin:"0 0 4px"}}>Termina 30s antes → +6 🪙 extra</p>
+                      <p style={{margin:0,color:"#ff9999"}}>⚠️ Pasarte del tiempo → pierde felicidad 💔</p>
+                    </div>
+                    <button onClick={startTimer} style={{padding:"14px 40px",background:"linear-gradient(90deg,#00b4d8,#00e5ff)",border:"none",borderRadius:50,color:"#0a1628",fontWeight:800,fontSize:"1rem",cursor:"pointer",width:"100%"}}>
+                      ⏱ Iniciar temporizador
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : (
+              <button onClick={()=>setConfirmModal(missionModal)} style={{padding:"14px 40px",background:"linear-gradient(90deg,#00b4d8,#00e5ff)",border:"none",borderRadius:50,color:"#0a1628",fontWeight:800,fontSize:"1rem",cursor:"pointer",width:"100%"}}>
+                ✅ ¡Misión completada!
+              </button>
+            )}
+            <button onClick={()=>{setMissionModal(null);setTimerActive(false);setTimerFinished(false);setTimerOverflow(0);setTimerLeft(0);clearInterval(timerRef.current);}} style={{marginTop:12,padding:"12px",background:"transparent",border:"1px solid rgba(255,255,255,0.2)",borderRadius:12,color:"#7ec8e3",cursor:"pointer",width:"100%",fontSize:"0.9rem"}}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* CONFIRM MODAL */}
+      {confirmModal && (
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.85)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200,padding:24}}>
+          <div style={{background:"linear-gradient(135deg,#0d2137,#0a3d2e)",borderRadius:20,padding:28,maxWidth:340,width:"100%",border:"2px solid #ffd700",animation:"pop 0.3s ease",textAlign:"center"}}>
+            <div style={{fontSize:"3rem",marginBottom:12}}>⚠️</div>
+            <h3 style={{color:"#ffd700",margin:"0 0 12px"}}>¿Completaste la misión?</h3>
+            <p style={{color:"#a8e6cf",fontSize:"0.9rem",margin:"0 0 8px"}}>"{confirmModal.title}"</p>
+            <p style={{color:"#ff8c42",fontSize:"0.8rem",margin:"0 0 24px"}}>De lo contrario, tu progreso podría perderse. 🦎</p>
+            <div style={{display:"flex",gap:10}}>
+              <button onClick={()=>{setConfirmModal(null);setMissionModal(null);}} style={{flex:1,padding:"12px",background:"rgba(255,68,68,0.2)",border:"1px solid #f44336",borderRadius:12,color:"#ff8080",cursor:"pointer",fontWeight:700}}>
+                No, aún no
+              </button>
+              <button onClick={()=>completeMission(confirmModal)} style={{flex:1,padding:"12px",background:"linear-gradient(90deg,#4caf50,#8bc34a)",border:"none",borderRadius:12,color:"#fff",cursor:"pointer",fontWeight:700}}>
+                ¡Sí, lo hice! 🎉
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SNAKE GAME */}
+      {showSnake && (
+        <SnakeGame
+          onWin={()=>{setShowSnake(false);update({streakShields:state.streakShields+1});showNotif("¡Ganaste un 🛡️ Protector de racha!");}}
+          onClose={()=>setShowSnake(false)}
+        />
+      )}
+
+      {/* MARIO GAME */}
+      {showMario && (
+        <MarioGame
+          onFinish={(coins, happiness)=>{
+            setShowMario(false);
+            update({coins: state.coins + coins, happiness: Math.min(100, state.happiness + happiness)});
+            showNotif(`¡+${coins}🪙 y +${happiness}😊 ganados!`);
+            setPetAnim(true); setTimeout(()=>setPetAnim(false),1000);
+          }}
+          onClose={()=>setShowMario(false)}
+        />
+      )}
+
+      {/* BUBBLE POP */}
+      {showBubble && (
+        <BubblePopGame
+          evoLevel={state.evoLevel} lizardName={state.lizardName}
+          onFinish={(coins,happiness)=>{
+            setShowBubble(false);
+            update({coins:state.coins+coins,happiness:Math.min(100,state.happiness+happiness)});
+            showNotif(`¡+${coins}🪙 y +${happiness}😊!`);
+            setPetAnim(true);setTimeout(()=>setPetAnim(false),1000);
+          }}
+          onClose={()=>setShowBubble(false)}
+        />
+      )}
+
+      {/* FEED GAME */}
+      {showFeed && (
+        <FeedGame
+          evoLevel={state.evoLevel} lizardName={state.lizardName} owned={state.owned}
+          onFinish={(coins,happiness)=>{
+            setShowFeed(false);
+            update({coins:state.coins+coins,happiness:Math.min(100,state.happiness+happiness)});
+            showNotif(`¡${state.lizardName} comió bien! +${coins}🪙 +${happiness}😊`);
+            setPetAnim(true);setTimeout(()=>setPetAnim(false),1000);
+          }}
+          onClose={()=>setShowFeed(false)}
+        />
+      )}
+
+      {/* BATH GAME */}
+      {showBath && (
+        <BathGame
+          evoLevel={state.evoLevel} lizardName={state.lizardName}
+          onFinish={(coins,happiness)=>{
+            setShowBath(false);
+            update({coins:state.coins+coins,happiness:Math.min(100,state.happiness+happiness)});
+            showNotif(`¡${state.lizardName} quedó limpia! +${coins}🪙 +${happiness}😊`);
+            setPetAnim(true);setTimeout(()=>setPetAnim(false),1000);
+          }}
+          onClose={()=>setShowBath(false)}
+        />
+      )}
+
+      {/* CUDDLE GAME */}
+      {showCuddle && (
+        <CuddleGame
+          evoLevel={state.evoLevel} lizardName={state.lizardName}
+          onFinish={(coins,happiness)=>{
+            setShowCuddle(false);
+            update({coins:state.coins+coins,happiness:Math.min(100,state.happiness+happiness)});
+            showNotif(`¡${state.lizardName} te quiere! +${coins}🪙 +${happiness}😊`);
+            setPetAnim(true);setTimeout(()=>setPetAnim(false),1000);
+          }}
+          onClose={()=>setShowCuddle(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+    // Mount the app
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(React.createElement(Ganrro));
+  </script>
+
+  <!-- PWA Service Worker Registration -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      const swCode = `
+        const CACHE = 'ganrro-v1';
+        const ASSETS = ['/'];
+        self.addEventListener('install', e => {
+          e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).catch(()=>{}));
+          self.skipWaiting();
+        });
+        self.addEventListener('activate', e => {
+          e.waitUntil(clients.claim());
+        });
+        self.addEventListener('fetch', e => {
+          if (e.request.method !== 'GET') return;
+          e.respondWith(
+            fetch(e.request).catch(() => caches.match(e.request))
+          );
+        });
+      `;
+      const blob = new Blob([swCode], { type: 'application/javascript' });
+      const swURL = URL.createObjectURL(blob);
+      navigator.serviceWorker.register(swURL).then(reg => {
+        console.log('✅ Service Worker registrado:', reg.scope);
+      }).catch(err => {
+        console.warn('SW no registrado (normal en dev):', err.message);
+      });
+    }
+  </script>
+</body>
+</html>
